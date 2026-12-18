@@ -1,0 +1,8 @@
+# never commit scraped data or input lead lists
+*.xlsx
+*.xls
+*.csv
+!example_companies.csv
+scrape_cache.json
+__pycache__/
+.venv/
