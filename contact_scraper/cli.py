@@ -1,0 +1,263 @@
+"""Command line: read a company list, crawl every website, write the report."""
+import argparse
+import csv
+import json
+import os
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+
+import openpyxl
+
+from . import __version__
+from .crawler import crawl_site
+from .fetcher import Fetcher, Renderer
+from .output import build_records, write_csv, write_json, write_xlsx
+from .verify import finalize
+
+WEBSITE_HEADERS = ("website", "web site", "url", "domain", "site", "homepage", "web")
+NAME_HEADERS = ("company name", "company", "organisation", "organization", "business name",
+                "name")
+CITY_HEADERS = ("city", "town", "location")
+CACHE_VERSION = 2
+
+
+# ---------------------------------------------------------------- input
+def find_col(header, wanted, override=None):
+    low = [str(h or "").strip().lower() for h in header]
+    if override:
+        if override.strip().lower() in low:
+            return low.index(override.strip().lower())
+        sys.exit(f"Column '{override}' not found. Columns are: {header}")
+    for w in wanted:
+        if w in low:
+            return low.index(w)
+    for w in wanted:
+        for i, h in enumerate(low):
+            if w in h:
+                return i
+    return None
+
+
+def read_input(path, sheet=None, website_col=None):
+    """Return (header, rows). The header is the first of the top 15 rows with a website column."""
+    if path.lower().endswith(".csv"):
+        with open(path, newline="", encoding="utf-8-sig") as f:
+            table = list(csv.reader(f))
+    else:
+        wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+        if sheet and sheet not in wb.sheetnames:
+            sys.exit(f"Sheet '{sheet}' not found. Sheets are: {wb.sheetnames}")
+        ws = wb[sheet] if sheet else wb.worksheets[0]
+        table = [list(r) for r in ws.iter_rows(values_only=True)]
+    for hi, row in enumerate(table[:15]):
+        if find_col(row, WEBSITE_HEADERS) is not None or (
+                website_col and website_col.strip().lower() in [str(c or "").strip().lower()
+                                                                for c in row]):
+            break
+    else:
+        sys.exit("Could not find a website column. Use --website-col \"Column Name\" "
+                 "(and --sheet \"Tab Name\" for Excel files with several tabs).")
+    header = [str(h).strip() if h is not None else "" for h in table[hi]]
+    while header and not header[-1]:
+        header.pop()
+    n = len(header)
+    rows = []
+    for r in table[hi + 1:]:
+        r = list(r[:n]) + [None] * (n - len(r[:n]))
+        if any(c not in (None, "") for c in r):
+            rows.append(r)
+    return header, rows
+
+
+# ---------------------------------------------------------------- cache
+def load_cache(path, refresh):
+    if refresh or not os.path.exists(path):
+        return {"version": CACHE_VERSION, "sites": {}, "found": {}}
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        if data.get("version") == CACHE_VERSION:
+            return data
+    except (ValueError, OSError):
+        pass
+    print("Cache is from an older version; starting fresh.")
+    return {"version": CACHE_VERSION, "sites": {}, "found": {}}
+
+
+def save_cache(cache, path):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(cache, f)
+    os.replace(tmp, path)
+
+
+# ---------------------------------------------------------------- main
+def parse_args(argv=None):
+    ap = argparse.ArgumentParser(
+        prog="contact-scraper",
+        description="Find public business emails, phone numbers and social links on company "
+                    "websites listed in an Excel/CSV file, verify them, and write a report.")
+    ap.add_argument("input", help=".xlsx or .csv file with a website column")
+    g = ap.add_argument_group("input")
+    g.add_argument("--sheet", help="Excel tab to read (default: first)")
+    g.add_argument("--website-col", help="website column header (default: auto-detect)")
+    g.add_argument("--name-col", help="company name column (default: auto-detect)")
+    g.add_argument("--city-col", help="city column, used by --find-websites (default: auto)")
+    g.add_argument("--limit", type=int, default=0, help="only the first N rows")
+    g = ap.add_argument_group("crawling")
+    g.add_argument("--workers", type=int, default=8, help="sites in parallel (default 8)")
+    g.add_argument("--max-pages", type=int, default=6, help="pages per site (default 6)")
+    g.add_argument("--delay", type=float, default=1.0,
+                   help="seconds between pages of the same site (default 1)")
+    g.add_argument("--timeout", type=int, default=15, help="seconds per page (default 15)")
+    g.add_argument("--region", default="IN",
+                   help="country for phone numbers without +code, e.g. IN, DE, US (default IN)")
+    g.add_argument("--render", choices=("off", "auto", "always"), default="off",
+                   help="use a headless browser: 'auto' = only for sites where nothing was "
+                        "found, 'always' = every site (needs the [render] extra)")
+    g.add_argument("--chromium-path", help="use this Chromium binary for --render")
+    g.add_argument("--ignore-robots", dest="respect_robots", action="store_false",
+                   help="don't check robots.txt (not recommended)")
+    g = ap.add_argument_group("verification and enrichment")
+    g.add_argument("--smtp-verify", action="store_true",
+                   help="ask each mail server whether the mailbox exists (needs outbound port 25)")
+    g.add_argument("--find-websites", action="store_true",
+                   help="search the web for rows with no website (needs the [discover] extra)")
+    g = ap.add_argument_group("output")
+    g.add_argument("--out", default="contacts_verified.xlsx",
+                   help="output file: .xlsx, .csv or .json (default contacts_verified.xlsx)")
+    g.add_argument("--cache", default="scrape_cache.json",
+                   help="progress file; run the same command again to resume")
+    g.add_argument("--refresh", action="store_true", help="ignore the cache and re-scrape")
+    ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    return ap.parse_args(argv)
+
+
+def main(argv=None):
+    opts = parse_args(argv)
+    try:
+        run(opts)
+    except RuntimeError as e:
+        sys.exit(f"Error: {e}")
+    except KeyboardInterrupt:
+        sys.exit("\nStopped. Progress is saved; run the same command again to resume.")
+
+
+def run(opts):
+    header, rows = read_input(opts.input, opts.sheet, opts.website_col)
+    wcol = find_col(header, WEBSITE_HEADERS, opts.website_col)
+    ncol = find_col(header, NAME_HEADERS, opts.name_col)
+    ccol = find_col(header, CITY_HEADERS, opts.city_col)
+    if opts.limit:
+        rows = rows[:opts.limit]
+    cache = load_cache(opts.cache, opts.refresh)
+    results, found = cache["sites"], cache["found"]
+
+    sites = [str(r[wcol] or "").strip() for r in rows]
+    sources = ["Input file" if s else "" for s in sites]
+    print(f"{len(rows)} rows | website column: '{header[wcol]}'"
+          + (f" | name column: '{header[ncol]}'" if ncol is not None else ""))
+
+    # 1. find missing websites
+    if opts.find_websites:
+        if ncol is None:
+            sys.exit("--find-websites needs a company name column (use --name-col).")
+        from .discover import WebsiteFinder
+        missing = [i for i, s in enumerate(sites) if not s and rows[i][ncol]]
+        print(f"Searching the web for {len(missing)} missing websites...")
+        finder = None
+        for n, i in enumerate(missing, 1):
+            name = str(rows[i][ncol]).strip()
+            city = str(rows[i][ccol]).strip() if ccol is not None and rows[i][ccol] else ""
+            key = f"{name}|{city}".lower()
+            if key not in found:
+                finder = finder or WebsiteFinder()
+                url, conf = finder.find(name, city)
+                found[key] = {"url": url, "confidence": conf}
+                save_cache(cache, opts.cache)
+            if found[key]["url"]:
+                sites[i] = found[key]["url"]
+                sources[i] = "Found by search"
+            if n % 10 == 0:
+                print(f"  {n}/{len(missing)} searched")
+
+    # 2. static crawl, in parallel
+    fetcher = Fetcher(timeout=opts.timeout, respect_robots=opts.respect_robots)
+    todo = sorted({s for s in sites if s} - set(results))
+    if opts.render == "always":
+        static_todo = []
+    else:
+        static_todo = todo
+    print(f"{len(todo)} websites to scrape ({len(set(results))} already in cache)")
+    started = time.time()
+
+    def job(site):
+        res = crawl_site(site, fetcher, opts.region, opts.max_pages, opts.delay, "static")
+        return finalize(res, opts.smtp_verify)
+
+    with ThreadPoolExecutor(max(1, opts.workers)) as ex:
+        futs = {ex.submit(job, s): s for s in static_todo}
+        for n, f in enumerate(as_completed(futs), 1):
+            try:
+                results[futs[f]] = f.result()
+            except Exception as e:  # one bad site must not stop the run
+                results[futs[f]] = {"status": f"Error: {type(e).__name__}", "emails": [],
+                                    "phones": [], "socials": {}, "pages": [], "method": "static"}
+            if n % 25 == 0 or n == len(static_todo):
+                save_cache(cache, opts.cache)
+                rate = n / max(time.time() - started, 1)
+                print(f"  {n}/{len(static_todo)} sites  ({rate:.1f}/s)")
+
+    # 3. browser pass
+    if opts.render != "off":
+        retry = [s for s in sorted({s for s in sites if s})
+                 if opts.render == "always" and results.get(s, {}).get("method") != "rendered"
+                 or opts.render == "auto" and not results.get(s, {}).get("emails")
+                 and not results.get(s, {}).get("phones")
+                 and results.get(s, {}).get("status") != "Blocked by robots.txt"
+                 and results.get(s, {}).get("method") != "rendered"]
+        if retry:
+            print(f"Rendering {len(retry)} sites in a headless browser...")
+            renderer = Renderer(fetcher, timeout=opts.timeout + 5,
+                                executable_path=opts.chromium_path)
+            try:
+                for n, s in enumerate(retry, 1):
+                    try:
+                        res = finalize(crawl_site(s, renderer, opts.region, opts.max_pages,
+                                                  opts.delay, "rendered"), opts.smtp_verify)
+                    except Exception as e:
+                        res = {"status": f"Error: {type(e).__name__}", "emails": [], "phones": [],
+                               "socials": {}, "pages": [], "method": "rendered"}
+                    old = results.get(s)
+                    if (not old or res.get("emails") or res.get("phones")
+                            or not (old.get("emails") or old.get("phones"))):
+                        results[s] = res
+                    if n % 10 == 0 or n == len(retry):
+                        save_cache(cache, opts.cache)
+                        print(f"  {n}/{len(retry)} rendered")
+            finally:
+                renderer.close()
+
+    save_cache(cache, opts.cache)
+
+    # 4. report
+    if ncol is not None and ncol != 0:  # put the company name first for the contacts sheet
+        order = [ncol] + [i for i in range(len(header)) if i != ncol]
+        header = [header[i] for i in order]
+        rows = [[r[i] for i in order] for r in rows]
+    companies, contacts = build_records(header, rows, sites, sources, results)
+    out = opts.out
+    if out.lower().endswith(".csv"):
+        write_csv(companies, out)
+    elif out.lower().endswith(".json"):
+        write_json(companies, contacts, out)
+    else:
+        counts = write_xlsx(companies, contacts, out)
+        print(f"Verified {counts['Verified']} | Partial {counts['Partial']} | "
+              f"Not found {counts['Not found']}")
+    print(f"Saved {out}  ({len(contacts)} contacts from {len(companies)} companies)")
+
+
+if __name__ == "__main__":
+    main()

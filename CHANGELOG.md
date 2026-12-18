@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.0.0 – 2026-12-18
+- Now an installable package with a `contact-scraper` command (`pip install git+https://…`).
+- **More sources:** Cloudflare-protected emails, schema.org JSON-LD and microdata, WhatsApp links, and company LinkedIn / Facebook / Instagram / X / YouTube pages. Address taken from structured data.
+- **Smarter crawling:** contact pages ranked by how likely they are to hold contacts (multi-language), with `sitemap.xml` and common-path fallbacks. `--max-pages` setting.
+- **JavaScript sites:** `--render auto|always` uses a headless browser (Playwright).
+- **Verification:** 0–100 confidence score for every email and phone. Email type (company / free / other, role / personal). Optional `--smtp-verify` mailbox and catch-all check.
+- **Finds missing websites** with `--find-websites` (web search, skips directories).
+- **Phones** now matched with libphonenumber's `PhoneNumberMatcher`, which gives far fewer false matches.
+- **Reliability:** retries with backoff, page-size cap, www/http fallbacks, atomic cache saves, Ctrl+C keeps progress.
+- **Output:** Excel with Companies / All Contacts / Summary sheets, plus `.csv` and `.json`.
+- Offline test suite against a local test website, including browser mode.
+
 ## 1.0.0 – 2026-12-18
 - First public release.
 - Reads `.xlsx` / `.csv` and auto-detects the website column.

@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "website-contact-scraper"
+dynamic = ["version"]
+description = "Find verified business emails, phone numbers and social links on company websites listed in an Excel/CSV file."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+keywords = ["web-scraping", "lead-generation", "email-extractor", "phone-extractor", "b2b"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Environment :: Console",
+]
+dependencies = [
+  "requests>=2.31",
+  "beautifulsoup4>=4.12",
+  "openpyxl>=3.1",
+  "dnspython>=2.6",
+  "phonenumbers>=8.13",
+]
+
+[project.optional-dependencies]
+render = ["playwright>=1.40"]
+discover = ["ddgs>=9.0"]
+all = ["playwright>=1.40", "ddgs>=9.0"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+contact-scraper = "contact_scraper.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/Pawanyadav6239/website-contact-scraper"
+Issues = "https://github.com/Pawanyadav6239/website-contact-scraper/issues"
+
+[tool.setuptools]
+packages = ["contact_scraper"]
+
+[tool.setuptools.dynamic]
+version = { attr = "contact_scraper.__version__" }

@@ -4,120 +4,154 @@
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
-Turn a list of company websites into an Excel sheet of **public business emails and phone numbers**, with each contact checked and every row given a status.
+Give it an Excel or CSV list of companies and it returns a report of their **public business emails, phone numbers, WhatsApp numbers, social profiles and address**. Every contact is checked and given a **confidence score from 0 to 100**.
 
-Built for B2B lead research (for example, finding exporters affected by the EU CBAM), but it works with any list of companies.
+Built for B2B lead research (for example, finding exporters affected by the EU CBAM), but it works with any company list in any country.
 
-## What it does
+## Features
 
-For each website in your file it:
-
-1. Opens the home page and up to 3 contact/about pages on the same site.
-2. Collects emails (including `name [at] company [dot] com` style) and phone numbers.
-3. Checks them:
-   - **Email:** the domain must accept mail (MX record). Company-domain addresses such as `export@` or `sales@` are listed first; Gmail/Yahoo are labelled *Free mail*.
-   - **Phone:** must be a valid number. It's formatted internationally (`+91 98xxx xxxxx`) and labelled Mobile, Landline or Toll-free.
-4. Writes an Excel file with all your original columns plus the found contacts, and a colour-coded status:
-
-| Status | Meaning |
+| | |
 |---|---|
-| 🟢 Verified | Email **and** phone found |
-| 🟡 Partial | Only one of them found |
-| 🔴 Not found | Site down, blocked by robots.txt, or no contacts published |
-
-It respects `robots.txt` and waits between pages on the same site by default.
-
-## How it works
-
-```
-companies.xlsx ──► read rows ──► for each website (8 in parallel)
-                                   ├─ check robots.txt
-                                   ├─ home page + up to 3 contact/about pages
-                                   ├─ pull emails & phones
-                                   └─ check: email domain has mail server · phone is valid
-                                 ──► contacts_verified.xlsx (+ Summary sheet)
-```
-
-## Example output
-
-| Company Name | Website | Primary Email | Email Type | Primary Phone | Phone Type | Overall Status |
-|---|---|---|---|---|---|---|
-| Acme Steel Pvt Ltd | acme-steel.in | export@acme-steel.in | Company domain | +91 11 4710 8000 | Landline/Other | 🟢 Verified |
-| Bright Alloys | brightalloys.in | info@brightalloys.in | Company domain | | | 🟡 Partial |
-| Old Foundry Co | oldfoundry.in | | | | | 🔴 Not found |
-
-*(Made-up rows for illustration.)* Extra columns: Other Emails, Other Phones, Website Status, Source Pages.
+| 🔎 **Smart crawling** | Home page, then the most promising contact/about/enquiry pages (ranked), with `sitemap.xml` and common-path fallbacks. Works in English, German, Spanish and Portuguese. |
+| 📧 **Hard-to-find emails** | `mailto:` links, Cloudflare-protected emails, schema.org / JSON-LD data, microdata, and `name [at] company [dot] com` text. |
+| 📞 **Phones done right** | `tel:` links, structured data and page text, matched with Google's `libphonenumber`. Formatted internationally and labelled Mobile, Landline or Toll-free. |
+| 💬 **WhatsApp & socials** | WhatsApp numbers plus company LinkedIn, Facebook, Instagram, X and YouTube pages. |
+| 🏢 **Address** | Taken from the site's structured data when it's published. |
+| 🖥️ **JavaScript sites** | `--render auto` opens sites that came back empty in a headless browser. |
+| ✅ **Verification** | Every email's domain must have a mail server. `--smtp-verify` also asks the mail server whether the mailbox exists and spots catch-all domains. |
+| 🎯 **Confidence scores** | Each email and phone gets 0–100, and the best one per company is picked for you. |
+| 🌐 **Finds missing websites** | `--find-websites` searches the web for rows with no website. Directories such as IndiaMART and LinkedIn are skipped. |
+| 🤝 **Polite & robust** | Respects `robots.txt`, waits between pages on the same site, retries on errors, caps page size, and resumes after a stop. |
+| 📊 **Clear output** | Excel with *Companies*, *All Contacts* and *Summary* sheets, or CSV / JSON. |
 
 ## Install
 
 Python 3.10+
 
 ```bash
-pip install -r requirements.txt
+pip install git+https://github.com/Pawanyadav6239/website-contact-scraper
 ```
 
-## Use
-
-Your file needs a column with the website (named `Website`, `URL`, `Domain` or similar). Any other columns are kept as they are.
+Optional extras:
 
 ```bash
-# try it on the first 50 rows
-python contact_scraper.py companies.xlsx --limit 50
-
-# full run
-python contact_scraper.py companies.xlsx
-
-# CSV works too
-python contact_scraper.py example_companies.csv
+pip install playwright && playwright install chromium   # for --render
+pip install ddgs                                         # for --find-websites
 ```
 
-The output is `contacts_verified.xlsx` (sheets: **Contacts** and **Summary**).
+Or clone the repo and run `pip install -e .`
 
-If the run stops, run the same command again. It resumes from `scrape_cache.json`.
+## Quick start
 
-### Options
+```bash
+# try 50 rows first
+contact-scraper companies.xlsx --limit 50
+
+# the full list
+contact-scraper companies.xlsx
+
+# everything switched on
+contact-scraper companies.xlsx --render auto --find-websites --smtp-verify
+```
+
+Your file just needs a website column (`Website`, `URL`, `Domain`, …). The company name and city columns are found automatically, and all your other columns are kept.
+
+If a run stops, run the same command again. It carries on from `scrape_cache.json`.
+
+## Example output
+
+**Companies sheet:** one row per company. Your columns, then:
+
+| Company Name | Best Email | Email Score | Email Type | Best Phone | Phone Type | WhatsApp | LinkedIn | Overall Status |
+|---|---|---|---|---|---|---|---|---|
+| Acme Steel Pvt Ltd | export@acme-steel.in | 95 | Company domain / Role | +91 22 4000 1234 | Landline | +91 98765 43210 | linkedin.com/company/acme-steel | 🟢 Verified |
+| Bright Alloys | info@brightalloys.in | 70 | Company domain / Role | | | | | 🟡 Partial |
+| Old Foundry Co | | | | | | | | 🔴 Not found |
+
+*(Made-up rows.)* Other columns: Other Emails, Phone Score, Other Phones, Facebook, Instagram, X / Twitter, YouTube, Address, Website Used, Website Source, Website Status, Method, Pages Scanned.
+
+**All Contacts sheet:** one row per email or phone found, with its score, type and where it was found. Useful when a company has several departments.
+
+**Summary sheet:** totals, success rates, and how the scores are built.
+
+### Status
+
+| Status | Meaning |
+|---|---|
+| 🟢 Verified | Best email scored 60+ **and** best phone scored 50+ |
+| 🟡 Partial | Some contact found, but not both at that confidence |
+| 🔴 Not found | Site down, blocked, or no contacts published |
+
+### How scores work
+
+- **Email:** on the company's own domain +30, a `mailto` link or structured data +15, on a contact page +10, an `export@` or `sales@` style address +10, mailbox confirmed by SMTP +15. Free mail −5, HR/jobs addresses −10.
+- **Phone:** a `tel:` link or structured data +20, on a contact page +15, on several pages +10, a WhatsApp link +10. Only found in body text −10.
+
+## All options
 
 | Option | Default | What it does |
 |---|---|---|
-| `--sheet NAME` | first sheet | Excel tab to read |
-| `--website-col NAME` | auto-detect | Header of the website column |
-| `--region CC` | `IN` | Country for phone numbers written without `+code` (e.g. `DE`, `US`) |
-| `--limit N` | all | Only process the first N rows |
-| `--workers N` | 8 | Websites scraped in parallel |
-| `--delay S` | 1 | Seconds between pages on the same site |
+| `--sheet NAME` | first tab | Excel tab to read |
+| `--website-col NAME` | auto | Website column |
+| `--name-col NAME` | auto | Company name column |
+| `--city-col NAME` | auto | City column (improves `--find-websites`) |
+| `--limit N` | all | Only the first N rows |
+| `--workers N` | 8 | Sites crawled in parallel |
+| `--max-pages N` | 6 | Pages read per site |
+| `--delay S` | 1 | Seconds between pages of the same site |
 | `--timeout S` | 15 | Seconds to wait for a page |
-| `--out FILE` | `contacts_verified.xlsx` | Output file |
-| `--ignore-robots` | off | Skip the robots.txt check (not recommended) |
+| `--region CC` | `IN` | Country for phone numbers written without `+code` (`DE`, `US`, `GB`, …) |
+| `--render off/auto/always` | off | Headless browser: `auto` = only for sites where nothing was found |
+| `--chromium-path PATH` | | Use your own Chrome/Chromium for `--render` |
+| `--smtp-verify` | off | Ask mail servers whether each mailbox exists (needs outbound port 25) |
+| `--find-websites` | off | Search the web for rows with no website |
+| `--out FILE` | `contacts_verified.xlsx` | `.xlsx`, `.csv` or `.json` |
+| `--cache FILE` | `scrape_cache.json` | Progress file used for resuming |
+| `--refresh` | | Ignore the cache and scrape again |
+| `--ignore-robots` | | Skip the `robots.txt` check (not recommended) |
 
-## Limits
+Also runs as `python -m contact_scraper …`.
 
-- "Verified" means the email's **domain** accepts mail. It doesn't prove the exact mailbox exists, because testing that without sending an email gets you blocked.
-- Sites that load their contacts with JavaScript, or hide them behind a form, return *Not found*.
-- Expect roughly 50–70% of rows to come back Verified or Partial.
+## How it works
+
+```
+companies.xlsx
+   │
+   ├─ 1. (optional) search the web for missing websites
+   ├─ 2. crawl each site, 8 in parallel
+   │      robots.txt → home page → ranked contact pages / sitemap / common paths
+   │      extract: mailto · tel · JSON-LD · microdata · Cloudflare · WhatsApp · socials · text
+   ├─ 3. (optional) headless browser for JavaScript sites that came back empty
+   ├─ 4. verify: mail server (MX) · SMTP mailbox (optional) · phone validity → score 0–100
+   └─ 5. contacts_verified.xlsx  (Companies · All Contacts · Summary)
+```
+
+Code layout: `contact_scraper/` has `fetcher.py` (HTTP and browser), `extractors.py`, `crawler.py`, `verify.py`, `discover.py`, `output.py` and `cli.py`.
 
 ## FAQ
 
 **Can it find a named person, like the export manager?**
-No. It only collects what's published on the company's own website, which is usually general addresses like `info@` or `sales@`. For named decision-makers, use a data provider such as Apollo or ZoomInfo.
+Only if the company publishes it. Most sites list general addresses (`info@`, `sales@`). For named decision-makers, use a data provider such as Apollo or ZoomInfo.
 
-**It's slow. Can I speed it up?**
-Raise `--workers` (for example 16). Keep `--delay` at 1 or more so you don't overload small company sites.
+**`--smtp-verify` says "unknown" for everything.**
+Most home and office internet connections block outbound port 25. Run it from a cloud server that allows port 25, or leave it off. The mail-server (MX) check still runs either way.
 
 **Many rows say "Website not reachable".**
-Some sites are down, very slow (raise `--timeout`), or block scripts. Re-running only retries sites that aren't in the cache, so delete `scrape_cache.json` to retry everything.
+The site is down, very slow (raise `--timeout`), or blocks scripts. Try `--render auto`. Use `--refresh` to retry sites that are already cached.
 
-**My file has the website in a column called "Link".**
-Pass `--website-col "Link"`.
+**It's slow.**
+Raise `--workers` (for example 16), but keep `--delay` at 1 or more so you don't overload small company sites.
 
 ## Use it responsibly
 
 - Only collect contacts that companies publish for business enquiries, and follow each site's terms.
-- If you email people in the EU/UK, GDPR applies. Have a legitimate-interest basis and include an opt-out in every email. Check India's DPDP Act and other local laws too.
-- Don't commit your input lists or scraped results to a public repo. `.gitignore` blocks `.xlsx`/`.csv` files for that reason.
+- If you email people in the EU or UK, GDPR applies. Have a legitimate-interest basis and include an opt-out in every email. Check India's DPDP Act and other local laws too.
+- `--smtp-verify` connects to other companies' mail servers. Use it sparingly.
+- Don't commit your lead lists or results to a public repo. `.gitignore` blocks `.xlsx` and `.csv` files for that reason.
 
 ## Contributing
 
-Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). Tests run offline with `pytest -q`.
+Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). The tests run offline against a small local test website: `pip install -e ".[dev]" && pytest -q`.
 
 ## License
 

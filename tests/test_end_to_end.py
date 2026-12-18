@@ -1,0 +1,95 @@
+import csv
+import importlib.util
+import json
+
+import openpyxl
+import pytest
+
+from contact_scraper.cli import main
+from contact_scraper.crawler import crawl_site
+from contact_scraper.fetcher import Fetcher
+
+
+def test_crawl_fixture_site(site_url):
+    res = crawl_site(site_url, Fetcher(timeout=5), "IN", max_pages=6, delay=0)
+    emails = {e["email"] for e in res["emails"]}
+    assert {"info@acme-steel.in", "export@acme-steel.in", "sales@acme-steel.in",
+            "jobs@acme-steel.in"} <= emails
+    assert "secret@acme-steel.in" not in emails          # robots.txt blocked /private/
+    assert "nobody@tracker.io" not in emails             # inside <script>
+    phones = {p["number"] for p in res["phones"]}
+    assert {"+912240001234", "+912027123456", "+919876543210"} <= phones
+    assert res["socials"]["linkedin"].endswith("/company/acme-steel")
+    assert res["socials"]["facebook"].endswith("/acmesteel")
+    assert "instagram" in res["socials"]
+    assert res["address"].startswith("12 MIDC Road, Pune")
+    assert not any(p.endswith(".pdf") for p in res["pages"])
+    assert any("contact-us" in p for p in res["pages"])
+
+
+def test_robots_can_be_ignored(site_url):
+    f = Fetcher(timeout=5, respect_robots=False)
+    assert f.allowed(site_url + "/private/office.html")
+
+
+def test_unreachable_site():
+    res = crawl_site("http://127.0.0.1:9", Fetcher(timeout=2), delay=0)
+    assert res["status"] == "Website not reachable" and res["emails"] == []
+
+
+def _input(tmp_path, site_url):
+    f = tmp_path / "leads.csv"
+    with open(f, "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["City", "Company Name", "Web Site"])
+        w.writerow(["Pune", "Acme Steel", site_url])
+        w.writerow(["Delhi", "Ghost Ltd", "http://127.0.0.1:9"])
+        w.writerow(["Mumbai", "No Site Co", ""])
+    return f
+
+
+def test_cli_excel_report(tmp_path, site_url):
+    out = tmp_path / "out.xlsx"
+    main([str(_input(tmp_path, site_url)), "--out", str(out), "--cache",
+          str(tmp_path / "c.json"), "--delay", "0", "--timeout", "5"])
+    wb = openpyxl.load_workbook(out)
+    assert wb.sheetnames == ["Companies", "All Contacts", "Summary"]
+    rows = list(wb["Companies"].iter_rows(values_only=True))
+    head = rows[0]
+    assert head[0] == "Company Name"                     # name column moved first
+    acme = dict(zip(head, rows[1]))
+    assert acme["Best Email"] == "export@acme-steel.in"
+    assert acme["Overall Status"] in ("Verified", "Partial")
+    assert acme["WhatsApp"] == "+91 98765 43210"
+    assert acme["LinkedIn"]
+    ghost, nosite = dict(zip(head, rows[2])), dict(zip(head, rows[3]))
+    assert ghost["Overall Status"] == "Not found"
+    assert nosite["Website Status"] == "No website"
+    contacts = list(wb["All Contacts"].iter_rows(values_only=True))
+    assert len(contacts) > 5
+
+
+def test_cli_json_and_resume(tmp_path, site_url, capsys):
+    args = [str(_input(tmp_path, site_url)), "--cache", str(tmp_path / "c.json"),
+            "--delay", "0", "--timeout", "5"]
+    main(args + ["--out", str(tmp_path / "a.json")])
+    capsys.readouterr()
+    main(args + ["--out", str(tmp_path / "b.json")])
+    assert "0 websites to scrape" in capsys.readouterr().out
+    data = json.load(open(tmp_path / "b.json"))
+    assert data["companies"][0]["Best Email"] == "export@acme-steel.in"
+
+
+@pytest.mark.skipif(importlib.util.find_spec("playwright") is None, reason="playwright not installed")
+def test_render_mode_finds_js_contacts(site_url):
+    import os
+    from contact_scraper.fetcher import Renderer
+    fetcher = Fetcher(timeout=5)
+    static = crawl_site(site_url + "/js/", fetcher, delay=0)
+    assert "info@js-only.in" not in {e["email"] for e in static["emails"]}
+    r = Renderer(fetcher, timeout=15, executable_path=os.environ.get("CHROMIUM_PATH"))
+    try:
+        res = crawl_site(site_url + "/js/", r, delay=0, method="rendered")
+    finally:
+        r.close()
+    assert "info@js-only.in" in {e["email"] for e in res["emails"]}

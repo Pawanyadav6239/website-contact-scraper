@@ -3,6 +3,10 @@
 *.xls
 *.csv
 !example_companies.csv
+.pytest_cache/
+*.egg-info/
+build/
+dist/
 scrape_cache.json
 __pycache__/
 .venv/
