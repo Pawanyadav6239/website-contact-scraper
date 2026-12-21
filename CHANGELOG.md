@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.2 – 2026-12-21
+- Companies saved by an earlier discovery run are re-checked against the current `--exclude` files.
+- Missing input or `--exclude` files give a clear "file not found / you are in …" message.
+
 ## 2.2.1 – 2026-12-21
 - Lead discovery: when the search engine rate-limits ("excessive load"), it now waits (30s, 60s, 120s), retries, and slows down for the rest of the run, instead of counting the search as done with no results. Blocked searches are retried on the next run.
 - Searches made by 2.2.0 are redone once, because some may have been silently blocked. Companies already found are kept.

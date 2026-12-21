@@ -112,3 +112,14 @@ def test_old_cache_without_version_is_redone(fake_search):
                               delay=0)
     g.run(target=100, state=state, log=lambda *a: None)
     assert len(fake_search.calls) == 2 and state["v"] == 2
+
+
+def test_saved_leads_are_rechecked_against_new_excludes(fake_search):
+    fake_search.pages = {}
+    state = {"v": 2, "done": [], "leads": {
+        "old-hyd.com": {"Company Name": "Old Hyd", "Website": "https://old-hyd.com"},
+        "vizagco.in": {"Company Name": "Vizag Co", "Website": "https://vizagco.in"}}}
+    g = leadgen.LeadGenerator("andhra-pradesh", sectors=["x"], cities=["Visakhapatnam"],
+                              exclude_domains={"old-hyd.com"}, delay=0)
+    leads = g.run(target=100, state=state, log=lambda *a: None)
+    assert [ld["Company Name"] for ld in leads] == ["Vizag Co"]

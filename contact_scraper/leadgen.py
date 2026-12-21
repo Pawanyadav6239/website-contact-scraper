@@ -190,7 +190,9 @@ class LeadGenerator:
         log(f"Found {len(leads)} companies"
             + (f" ({left} searches still to do: run the same command again later to continue)"
                if left and len(leads) < target else ""))
-        return list(leads.values())[:target] if len(leads) > target else list(leads.values())
+        # leads saved by an earlier run are re-checked against today's --exclude files
+        kept = [ld for host, ld in leads.items() if host not in self.exclude_domains]
+        return kept[:target]
 
 
 def domains_in_file(path):
