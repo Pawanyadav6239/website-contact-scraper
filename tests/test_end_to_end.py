@@ -1,4 +1,5 @@
 import csv
+import os
 import importlib.util
 import json
 
@@ -252,3 +253,20 @@ def test_several_batches_in_one_command(tmp_path, site_url, fake_sheet, capsys):
     # Acme and Ghost share the host 127.0.0.1, so they count as one company
     assert [t.split(" - ")[0] for t in fake_sheet["tabs"]] == ["Batch 1", "Batch 2"]
     assert "No new companies left - stopping." in capsys.readouterr().out
+
+
+def test_save_cache_retries_when_file_is_locked(tmp_path, monkeypatch):
+    from contact_scraper import cli
+    calls = {"n": 0}
+    real_replace = os.replace
+
+    def flaky_replace(a, b):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise PermissionError("locked by OneDrive")
+        real_replace(a, b)
+
+    monkeypatch.setattr(cli.os, "replace", flaky_replace)
+    monkeypatch.setattr(cli.time, "sleep", lambda s: None)
+    cli.save_cache({"version": 3, "x": 1}, str(tmp_path / "c.json"))
+    assert json.load(open(tmp_path / "c.json"))["x"] == 1 and calls["n"] == 3

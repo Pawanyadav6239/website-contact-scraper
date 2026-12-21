@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.5.1 – 2026-12-21
+- Saving progress retries when the file is briefly locked (OneDrive, antivirus on Windows) instead of crashing.
+
 ## 2.5.0 – 2026-12-21
 - `--batches N`: run N batches back to back in one command (stops when no new companies are left).
 

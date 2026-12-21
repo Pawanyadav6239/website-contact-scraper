@@ -86,10 +86,17 @@ def load_cache(path, refresh):
 
 
 def save_cache(cache, path):
+    """Write atomically; retry when OneDrive/antivirus briefly locks the file (Windows)."""
     tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(cache, f)
-    os.replace(tmp, path)
+    for attempt in range(10):
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(cache, f)
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            time.sleep(0.5 * (attempt + 1))
+    print(f"Warning: could not save progress to {path} (file locked); will try again later.")
 
 
 # ---------------------------------------------------------------- main
