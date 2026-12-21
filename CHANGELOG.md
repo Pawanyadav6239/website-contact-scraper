@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.4.1 – 2026-12-21
+- Lead discovery prints progress every 5 searches (was 20), with the sector and city just searched.
+
 ## 2.4.0 – 2026-12-21
 - **`--webhook`**: sends results straight into a Google Sheet through a small Apps Script web app (`extras/google_sheet_receiver.gs`). No Google Cloud project or OAuth needed. One tab per batch, with Hot/Warm/Cold colours. Large batches are sent in chunks.
 - **`--out none`**: keep nothing on the local computer (with `--webhook`).

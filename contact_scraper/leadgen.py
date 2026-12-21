@@ -181,8 +181,9 @@ class LeadGenerator:
             state["done"] = sorted(done)
             if save and i % 5 == 0:
                 save()
-            if i % 20 == 0:
-                log(f"  {i}/{len(all_q)} searches, {len(leads)} companies")
+            if i % 5 == 0:
+                log(f"  {i}/{len(all_q)} searches, {len(leads)} companies "
+                    f"(last: {sector} in {city})")
             time.sleep(delay)
         if save:
             save()
