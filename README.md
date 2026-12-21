@@ -22,6 +22,8 @@ Built for B2B lead research (for example, finding exporters affected by the EU C
 | 🎯 **Confidence scores** | Each email and phone gets 0–100, and the best one per company is picked for you. |
 | 🌐 **Finds missing websites** | `--find-websites` searches the web for rows with no website. Directories such as IndiaMART and LinkedIn are skipped. |
 | 🤝 **Polite & robust** | Respects `robots.txt`, waits between pages on the same site, retries on errors, caps page size, and resumes after a stop. |
+| 🔥 **Lead scoring** | Spots Europe/EU countries, export language, certifications (CE, EN 10204, ISO 14001…) and CBAM/carbon mentions on each site, then rates every company **Hot / Warm / Cold** with the reasons. |
+| 🎛️ **Filters** | `--where "City=Bengaluru,Vijayawada"` processes only the rows you want, and `--sort lead` puts the best leads on top. |
 | 📊 **Clear output** | Excel with *Companies*, *All Contacts* and *Summary* sheets, or CSV / JSON. |
 
 ## Install
@@ -50,6 +52,9 @@ contact-scraper companies.xlsx --limit 50
 # the full list
 contact-scraper companies.xlsx
 
+# only Bengaluru + Andhra Pradesh, best export leads first
+contact-scraper companies.xlsx --where "City=Bengaluru,Visakhapatnam,Vijayawada,Guntur" --sort lead
+
 # everything switched on
 contact-scraper companies.xlsx --render auto --find-websites --smtp-verify
 ```
@@ -68,7 +73,7 @@ If a run stops, run the same command again. It carries on from `scrape_cache.jso
 | Bright Alloys | info@brightalloys.in | 70 | Company domain / Role | | | | | 🟡 Partial |
 | Old Foundry Co | | | | | | | | 🔴 Not found |
 
-*(Made-up rows.)* Other columns: Other Emails, Phone Score, Other Phones, Facebook, Instagram, X / Twitter, YouTube, Address, Website Used, Website Source, Website Status, Method, Pages Scanned.
+*(Made-up rows.)* Other columns: Lead Score, Lead Priority, Why, Europe Signals, Export Signals, Certifications, Sustainability / CBAM Signals, Other Emails, Phone Score, Other Phones, Facebook, Instagram, X / Twitter, YouTube, Address, Website Used, Website Source, Website Status, Method, Pages Scanned.
 
 **All Contacts sheet:** one row per email or phone found, with its score, type and where it was found. Useful when a company has several departments.
 
@@ -82,7 +87,21 @@ If a run stops, run the same command again. It carries on from `scrape_cache.jso
 | 🟡 Partial | Some contact found, but not both at that confidence |
 | 🔴 Not found | Site down, blocked, or no contacts published |
 
-### How scores work
+### Lead score (0–100)
+
+Shows how likely a company sells into Europe (and so may need CBAM reporting), and whether you can reach it:
+
+| Signal on the website | Points |
+|---|---|
+| Mentions Europe or EU countries | +30, plus 5 per country (max +15) |
+| Export / overseas / worldwide | +20 |
+| Certifications such as CE, EN 10204, ISO 14001 or TÜV | +10 |
+| CBAM, carbon footprint, emissions or ESG | +5 |
+| A good email / weaker email / phone | +12 / +6 / +8 |
+
+**Hot** 70+ · **Warm** 40–69 · **Cold** under 40. The *Why* column explains each score, e.g. *"Mentions Germany, Italy; exporter; CE marked"*. The signals come only from the website's text, so confirm them before outreach.
+
+### How contact scores work
 
 - **Email:** on the company's own domain +30, a `mailto` link or structured data +15, on a contact page +10, an `export@` or `sales@` style address +10, mailbox confirmed by SMTP +15. Free mail −5, HR/jobs addresses −10.
 - **Phone:** a `tel:` link or structured data +20, on a contact page +15, on several pages +10, a WhatsApp link +10. Only found in body text −10.
@@ -95,6 +114,7 @@ If a run stops, run the same command again. It carries on from `scrape_cache.jso
 | `--website-col NAME` | auto | Website column |
 | `--name-col NAME` | auto | Company name column |
 | `--city-col NAME` | auto | City column (improves `--find-websites`) |
+| `--where COL=V1,V2` | | Only rows whose column contains one of the values. Repeat for more filters |
 | `--limit N` | all | Only the first N rows |
 | `--workers N` | 8 | Sites crawled in parallel |
 | `--max-pages N` | 6 | Pages read per site |
@@ -108,6 +128,7 @@ If a run stops, run the same command again. It carries on from `scrape_cache.jso
 | `--out FILE` | `contacts_verified.xlsx` | `.xlsx`, `.csv` or `.json` |
 | `--cache FILE` | `scrape_cache.json` | Progress file used for resuming |
 | `--refresh` | | Ignore the cache and scrape again |
+| `--sort input/lead/contact` | input | Row order in the output |
 | `--ignore-robots` | | Skip the `robots.txt` check (not recommended) |
 
 Also runs as `python -m contact_scraper …`.

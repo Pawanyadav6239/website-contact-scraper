@@ -47,3 +47,13 @@ def test_extract_everything():
 def test_phone_region_for_local_numbers():
     p = extract("<p>Call 030 12345678</p>", "https://firma.de/", "DE")
     assert "+493012345678" in p["phones"]
+
+
+def test_export_signals():
+    from contact_scraper.extractors import find_signals
+    s = find_signals("We EXPORT to Germany and Poland. CE marked products. CBAM-ready. "
+                     "Spaniel breeding")
+    assert s["europe"] == ["germany", "poland"]
+    assert s["export"] == ["export"]
+    assert s["certification"] == ["ce marked"]
+    assert s["sustainability"] == ["cbam"]

@@ -19,7 +19,7 @@ WEBSITE_HEADERS = ("website", "web site", "url", "domain", "site", "homepage", "
 NAME_HEADERS = ("company name", "company", "organisation", "organization", "business name",
                 "name")
 CITY_HEADERS = ("city", "town", "location")
-CACHE_VERSION = 2
+CACHE_VERSION = 3
 
 
 # ---------------------------------------------------------------- input
@@ -104,6 +104,9 @@ def parse_args(argv=None):
     g.add_argument("--website-col", help="website column header (default: auto-detect)")
     g.add_argument("--name-col", help="company name column (default: auto-detect)")
     g.add_argument("--city-col", help="city column, used by --find-websites (default: auto)")
+    g.add_argument("--where", action="append", default=[], metavar="COLUMN=VALUE1,VALUE2",
+                   help="only rows whose COLUMN contains one of the values (case-insensitive). "
+                        "Repeat for more filters, e.g. --where \"City=Bengaluru,Vijayawada\"")
     g.add_argument("--limit", type=int, default=0, help="only the first N rows")
     g = ap.add_argument_group("crawling")
     g.add_argument("--workers", type=int, default=8, help="sites in parallel (default 8)")
@@ -130,6 +133,8 @@ def parse_args(argv=None):
     g.add_argument("--cache", default="scrape_cache.json",
                    help="progress file; run the same command again to resume")
     g.add_argument("--refresh", action="store_true", help="ignore the cache and re-scrape")
+    g.add_argument("--sort", choices=("input", "lead", "contact"), default="input",
+                   help="row order: as in the input, best lead first, or best contact first")
     ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return ap.parse_args(argv)
 
@@ -149,8 +154,18 @@ def run(opts):
     wcol = find_col(header, WEBSITE_HEADERS, opts.website_col)
     ncol = find_col(header, NAME_HEADERS, opts.name_col)
     ccol = find_col(header, CITY_HEADERS, opts.city_col)
+    for cond in opts.where:
+        if "=" not in cond:
+            sys.exit(f"--where needs COLUMN=VALUE, got: {cond}")
+        col, vals = cond.split("=", 1)
+        ci = find_col(header, (), col)
+        wanted = [v.strip().lower() for v in vals.split(",") if v.strip()]
+        rows = [r for r in rows if any(w in str(r[ci] or "").lower() for w in wanted)]
+        print(f"Filter {col.strip()} = {', '.join(wanted)}: {len(rows)} rows")
     if opts.limit:
         rows = rows[:opts.limit]
+    if not rows:
+        sys.exit("No rows to process.")
     cache = load_cache(opts.cache, opts.refresh)
     results, found = cache["sites"], cache["found"]
 
@@ -247,6 +262,10 @@ def run(opts):
         header = [header[i] for i in order]
         rows = [[r[i] for i in order] for r in rows]
     companies, contacts = build_records(header, rows, sites, sources, results)
+    if opts.sort == "lead":
+        companies.sort(key=lambda c: -(c["Lead Score"] or -1))
+    elif opts.sort == "contact":
+        companies.sort(key=lambda c: (-(c["Email Score"] or -1), -(c["Phone Score"] or -1)))
     out = opts.out
     if out.lower().endswith(".csv"):
         write_csv(companies, out)

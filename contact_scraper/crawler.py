@@ -11,6 +11,9 @@ LINK_HINTS = {
     "location": 3, "branch": 3, "about": 4, "about-us": 4, "company": 2, "who-we-are": 3,
     "export": 3, "sales": 3, "team": 2, "connect": 3, "address": 4, "imprint": 6,
     "impressum": 6, "kontakt": 9, "contacto": 9, "contato": 9,
+    # pages that show who they sell to (used for lead signals)
+    "global": 2, "presence": 2, "international": 2, "markets": 2, "clients": 1,
+    "certificat": 2, "quality": 1, "sustainab": 2,
 }
 COMMON_PATHS = ("/contact", "/contact-us", "/contactus", "/contact.html", "/contact-us.html",
                 "/about-us")
@@ -45,6 +48,7 @@ class Aggregate:
         self.emails, self.phones, self.socials = {}, {}, {}
         self.address = self.org_name = None
         self.pages = []
+        self.signals = {}
 
     def add(self, page, url, contact_page):
         self.pages.append(url)
@@ -56,6 +60,8 @@ class Aggregate:
                 e["contact_page"] = e["contact_page"] or contact_page
         for k, v in page["socials"].items():
             self.socials.setdefault(k, v)
+        for k, words in page.get("signals", {}).items():
+            self.signals.setdefault(k, set()).update(words)
         self.address = self.address or page["address"]
         self.org_name = self.org_name or page["org_name"]
 
@@ -66,12 +72,13 @@ class Aggregate:
         return {"status": status, "method": method, "final_url": final_url,
                 "pages": self.pages, "emails": ser(self.emails, "email"),
                 "phones": ser(self.phones, "number"), "socials": self.socials,
-                "address": self.address, "org_name": self.org_name}
+                "address": self.address, "org_name": self.org_name,
+                "signals": {k: sorted(v) for k, v in self.signals.items()}}
 
 
 def empty_result(status, method="static"):
     return {"status": status, "method": method, "final_url": None, "pages": [], "emails": [],
-            "phones": [], "socials": {}, "address": None, "org_name": None}
+            "phones": [], "socials": {}, "address": None, "org_name": None, "signals": {}}
 
 
 def crawl_site(site, client, region="IN", max_pages=6, delay=1.0, method="static"):

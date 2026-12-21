@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.0 – 2026-12-21
+- **Lead scoring:** detects Europe/EU-country, export, certification (CE, EN 10204, ISO 14001, TÜV…) and CBAM/carbon signals on each website. Adds a Lead Score (0–100), Hot/Warm/Cold priority and a plain-English *Why* column.
+- The crawler now also reads "global presence", "markets", "certifications" and "sustainability" pages.
+- `--where COLUMN=V1,V2` row filter (e.g. by city) and `--sort lead|contact`.
+- Summary sheet shows Hot/Warm/Cold counts and explains the scoring.
+- Cache format v3 (older caches are rebuilt automatically).
+
 ## 2.0.0 – 2026-12-18
 - Now an installable package with a `contact-scraper` command (`pip install git+https://…`).
 - **More sources:** Cloudflare-protected emails, schema.org JSON-LD and microdata, WhatsApp links, and company LinkedIn / Facebook / Instagram / X / YouTube pages. Address taken from structured data.

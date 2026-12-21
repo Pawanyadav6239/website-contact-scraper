@@ -93,3 +93,17 @@ def test_render_mode_finds_js_contacts(site_url):
     finally:
         r.close()
     assert "info@js-only.in" in {e["email"] for e in res["emails"]}
+
+
+def test_where_filter_and_lead_sort(tmp_path, site_url):
+    out = tmp_path / "leads.xlsx"
+    main([str(_input(tmp_path, site_url)), "--where", "City=pune,mumbai", "--sort", "lead",
+          "--out", str(out), "--cache", str(tmp_path / "c.json"), "--delay", "0"])
+    rows = list(openpyxl.load_workbook(out)["Companies"].iter_rows(values_only=True))
+    head = rows[0]
+    recs = [dict(zip(head, r)) for r in rows[1:]]
+    assert [r["Company Name"] for r in recs] == ["Acme Steel", "No Site Co"]   # Delhi dropped
+    acme = recs[0]
+    assert acme["Lead Priority"] == "Hot"
+    assert "germany" in acme["Europe Signals"] and "ce marked" in acme["Certifications"]
+    assert recs[1]["Lead Priority"] == "Unknown"

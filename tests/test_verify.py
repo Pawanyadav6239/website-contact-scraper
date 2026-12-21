@@ -35,3 +35,14 @@ def test_phone_scoring_and_format():
     assert best["display"] == "+91 98765 43210"
     assert best["type"] == "Mobile" and best["whatsapp"]
     assert best["score"] > r["phones"][1]["score"]
+
+
+def test_lead_score():
+    from contact_scraper.output import lead_score
+    hot = {"pages": ["x"], "signals": {"europe": ["germany", "italy"], "export": ["export"],
+                                       "certification": ["ce marked"]},
+           "emails": [{"score": 90}], "phones": [{"score": 60}]}
+    score, prio, why = lead_score(hot)
+    assert score >= 90 and prio == "Hot" and "Germany" in why
+    assert lead_score({"pages": ["x"], "signals": {}, "emails": [], "phones": []})[1] == "Cold"
+    assert lead_score({})[1] == "Unknown"

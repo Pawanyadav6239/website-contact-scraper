@@ -32,6 +32,33 @@ WHATSAPP_RE = re.compile(r"(?:wa\.me/|whatsapp\.com/send\?phone=|whatsapp://send
                          re.I)
 
 
+EU_COUNTRIES = ("austria", "belgium", "bulgaria", "croatia", "cyprus", "czech", "denmark", "estonia",
+                "finland", "france", "germany", "greece", "hungary", "ireland", "italy", "latvia",
+                "lithuania", "luxembourg", "malta", "netherlands", "holland", "poland",
+                "portugal", "romania", "slovakia", "slovenia", "spain", "sweden")
+SIGNALS = {
+    "europe": EU_COUNTRIES + ("europe", "european", "eu market", "eu customers"),
+    "export": ("export", "exporter", "exporters", "exporting", "exported", "overseas",
+               "worldwide", "global presence", "international markets", "international clients",
+               "countries", "global customers"),
+    "certification": ("ce mark", "ce marked", "ce certified", "ce certification", "en 10204",
+                      "iso 14001", "iso 50001", "iso 9001", "ped 2014/68", "ad 2000", "tuv",
+                      "tüv", "rohs", "en 1090", "iatf 16949", "din en"),
+    "sustainability": ("cbam", "carbon border", "carbon footprint", "ghg", "greenhouse gas",
+                       "emission", "emissions", "net zero", "net-zero", "decarbon",
+                       "sustainability report", "esg", "scope 1", "scope 3", "epd",
+                       "environmental product declaration"),
+}
+_SIGNAL_RE = {k: re.compile(r"(?<![a-z])(" + "|".join(re.escape(w) for w in v) + r")(?![a-z])")
+              for k, v in SIGNALS.items()}
+
+
+def find_signals(text):
+    """Which export / Europe / certification / sustainability words appear in the text."""
+    low = text.lower()
+    return {k: sorted(set(rx.findall(low))) for k, rx in _SIGNAL_RE.items()}
+
+
 def decode_cfemail(hexstr):
     """Decode a Cloudflare 'email protection' string."""
     try:
@@ -200,4 +227,5 @@ def extract(html, base_url, region="IN"):
 
     title = soup.title.get_text(strip=True) if soup.title else None
     return {"emails": emails, "phones": phones, "socials": socials, "links": links,
-            "address": ld["address"], "org_name": ld["name"] or title}
+            "address": ld["address"], "org_name": ld["name"] or title,
+            "signals": find_signals(text[:300_000])}
