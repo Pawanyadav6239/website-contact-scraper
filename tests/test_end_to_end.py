@@ -107,3 +107,25 @@ def test_where_filter_and_lead_sort(tmp_path, site_url):
     assert acme["Lead Priority"] == "Hot"
     assert "germany" in acme["Europe Signals"] and "ce marked" in acme["Certifications"]
     assert recs[1]["Lead Priority"] == "Unknown"
+
+
+def test_cli_discover_mode(tmp_path, site_url, monkeypatch):
+    import sys
+    import types
+
+    class FakeDDGS:
+        def text(self, query, region=None, max_results=20):
+            return [{"href": site_url + "/", "title": "Acme Steel Pvt Ltd | Wire",
+                     "body": "Steel wire exporter, Visakhapatnam, Andhra Pradesh"}]
+
+    monkeypatch.setitem(sys.modules, "ddgs", types.SimpleNamespace(DDGS=FakeDDGS))
+    out = tmp_path / "ap.xlsx"
+    main(["--discover", "andhra-pradesh", "--discover-cities", "Visakhapatnam",
+          "--discover-sectors", "steel wire", "--target", "5", "--search-delay", "0",
+          "--sort", "lead", "--out", str(out), "--cache", str(tmp_path / "c.json"),
+          "--delay", "0"])
+    rows = list(openpyxl.load_workbook(out)["Companies"].iter_rows(values_only=True))
+    rec = dict(zip(rows[0], rows[1]))
+    assert rec["Company Name"] == "Acme Steel Pvt Ltd"
+    assert rec["City"] == "Visakhapatnam" and rec["State"] == "Andhra Pradesh"
+    assert rec["Best Email"] == "export@acme-steel.in" and rec["Lead Priority"] == "Hot"

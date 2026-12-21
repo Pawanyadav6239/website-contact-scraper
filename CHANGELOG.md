@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.0 – 2026-12-21
+- **Lead discovery** (`--discover REGION`): builds the company list by web search across CBAM sectors × cities. Presets for Andhra Pradesh, Telangana, Karnataka and Tamil Nadu. Skips directories, news, government and data-broker sites. Andhra Pradesh results that mention Hyderabad/Telangana are dropped. Stops at `--target`, and resumes.
+- `--exclude FILE` skips companies already in your existing lists.
+- **Google Sheets** (`--gsheet`): uploads the report to Drive as a Google Sheet (OAuth, `drive.file` scope).
+- Prints the Hot/Warm lead counts at the end of a run.
+
 ## 2.1.0 – 2026-12-21
 - **Lead scoring:** detects Europe/EU-country, export, certification (CE, EN 10204, ISO 14001, TÜV…) and CBAM/carbon signals on each website. Adds a Lead Score (0–100), Hot/Warm/Cold priority and a plain-English *Why* column.
 - The crawler now also reads "global presence", "markets", "certifications" and "sustainability" pages.

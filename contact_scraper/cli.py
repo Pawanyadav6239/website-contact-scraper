@@ -97,8 +97,10 @@ def parse_args(argv=None):
     ap = argparse.ArgumentParser(
         prog="contact-scraper",
         description="Find public business emails, phone numbers and social links on company "
-                    "websites listed in an Excel/CSV file, verify them, and write a report.")
-    ap.add_argument("input", help=".xlsx or .csv file with a website column")
+                    "websites listed in an Excel/CSV file (or discovered by web search), "
+                    "verify them, score them as leads and write a report.")
+    ap.add_argument("input", nargs="?",
+                    help=".xlsx or .csv file with a website column (not needed with --discover)")
     g = ap.add_argument_group("input")
     g.add_argument("--sheet", help="Excel tab to read (default: first)")
     g.add_argument("--website-col", help="website column header (default: auto-detect)")
@@ -108,6 +110,22 @@ def parse_args(argv=None):
                    help="only rows whose COLUMN contains one of the values (case-insensitive). "
                         "Repeat for more filters, e.g. --where \"City=Bengaluru,Vijayawada\"")
     g.add_argument("--limit", type=int, default=0, help="only the first N rows")
+    g.add_argument("--exclude", action="append", default=[], metavar="FILE",
+                   help="skip companies whose website appears in this .xlsx/.csv (e.g. leads you "
+                        "already have). Repeat for several files")
+    g = ap.add_argument_group("lead discovery (no input file needed)")
+    g.add_argument("--discover", metavar="REGION",
+                   help="build the company list by web search. Presets: andhra-pradesh, "
+                        "telangana, karnataka, tamil-nadu (or any state name with "
+                        "--discover-cities)")
+    g.add_argument("--discover-cities", help="comma-separated cities (default: preset list)")
+    g.add_argument("--discover-sectors",
+                   help="comma-separated sectors (default: CBAM sectors: steel, castings, "
+                        "forgings, fasteners, pipes, aluminium, cement, fertilizer...)")
+    g.add_argument("--target", type=int, default=1000,
+                   help="stop searching after this many companies (default 1000)")
+    g.add_argument("--search-delay", type=float, default=2.0,
+                   help="seconds between web searches (default 2)")
     g = ap.add_argument_group("crawling")
     g.add_argument("--workers", type=int, default=8, help="sites in parallel (default 8)")
     g.add_argument("--max-pages", type=int, default=6, help="pages per site (default 6)")
@@ -135,6 +153,14 @@ def parse_args(argv=None):
     g.add_argument("--refresh", action="store_true", help="ignore the cache and re-scrape")
     g.add_argument("--sort", choices=("input", "lead", "contact"), default="input",
                    help="row order: as in the input, best lead first, or best contact first")
+    g.add_argument("--gsheet", nargs="?", const="", metavar="TITLE",
+                   help="also upload the report to Google Drive as a Google Sheet "
+                        "(one-time setup, see README)")
+    g.add_argument("--google-credentials", metavar="FILE",
+                   help="OAuth client file for --gsheet (default: credentials.json here or "
+                        "in ~/.contact_scraper/)")
+    g.add_argument("--drive-folder", metavar="FOLDER_ID",
+                   help="put the Google Sheet in this Drive folder (ID from the folder's URL)")
     ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return ap.parse_args(argv)
 
@@ -149,8 +175,43 @@ def main(argv=None):
         sys.exit("\nStopped. Progress is saved; run the same command again to resume.")
 
 
+def website_host(value):
+    from urllib.parse import urlparse
+    v = str(value or "").strip().lower()
+    if not v:
+        return ""
+    return urlparse(v if v.startswith("http") else "https://" + v).netloc.split(":")[0] \
+        .removeprefix("www.")
+
+
 def run(opts):
-    header, rows = read_input(opts.input, opts.sheet, opts.website_col)
+    if not opts.input and not opts.discover:
+        sys.exit("Give an input file, or use --discover REGION to find companies by web search.")
+    if opts.gsheet is not None and not opts.out.lower().endswith(".xlsx"):
+        sys.exit("--gsheet needs an .xlsx --out file.")
+    cache = load_cache(opts.cache, opts.refresh)
+    excluded = set()
+    if opts.exclude:
+        from .leadgen import domains_in_file
+        for path in opts.exclude:
+            excluded |= domains_in_file(path)
+        print(f"Excluding {len(excluded)} websites from {len(opts.exclude)} file(s)")
+
+    if opts.discover:
+        from .leadgen import LeadGenerator
+        split = (lambda v: [x.strip() for x in v.split(",") if x.strip()] if v else None)
+        gen = LeadGenerator(opts.discover.strip().lower(), split(opts.discover_sectors),
+                            split(opts.discover_cities), exclude_domains=excluded,
+                            delay=opts.search_delay)
+        leads = gen.run(opts.target, cache.setdefault("discovery", {}),
+                        save=lambda: save_cache(cache, opts.cache))
+        if not leads:
+            sys.exit("Web search found no companies. Check your internet connection, or try "
+                     "again later (search engines sometimes rate-limit).")
+        header = list(leads[0].keys())
+        rows = [[ld.get(k, "") for k in header] for ld in leads]
+    else:
+        header, rows = read_input(opts.input, opts.sheet, opts.website_col)
     wcol = find_col(header, WEBSITE_HEADERS, opts.website_col)
     ncol = find_col(header, NAME_HEADERS, opts.name_col)
     ccol = find_col(header, CITY_HEADERS, opts.city_col)
@@ -162,11 +223,14 @@ def run(opts):
         wanted = [v.strip().lower() for v in vals.split(",") if v.strip()]
         rows = [r for r in rows if any(w in str(r[ci] or "").lower() for w in wanted)]
         print(f"Filter {col.strip()} = {', '.join(wanted)}: {len(rows)} rows")
+    if excluded and not opts.discover:
+        before = len(rows)
+        rows = [r for r in rows if website_host(r[wcol]) not in excluded]
+        print(f"Excluded {before - len(rows)} rows already in --exclude files")
     if opts.limit:
         rows = rows[:opts.limit]
     if not rows:
         sys.exit("No rows to process.")
-    cache = load_cache(opts.cache, opts.refresh)
     results, found = cache["sites"], cache["found"]
 
     sites = [str(r[wcol] or "").strip() for r in rows]
@@ -275,7 +339,16 @@ def run(opts):
         counts = write_xlsx(companies, contacts, out)
         print(f"Verified {counts['Verified']} | Partial {counts['Partial']} | "
               f"Not found {counts['Not found']}")
+        hot = sum(1 for c in companies if c["Lead Priority"] == "Hot")
+        warm = sum(1 for c in companies if c["Lead Priority"] == "Warm")
+        print(f"Leads: Hot {hot} | Warm {warm}")
     print(f"Saved {out}  ({len(contacts)} contacts from {len(companies)} companies)")
+    if opts.gsheet is not None:
+        from .gsheets import upload_as_sheet
+        title = opts.gsheet or os.path.splitext(os.path.basename(out))[0] \
+            + time.strftime(" (%Y-%m-%d %H:%M)")
+        link = upload_as_sheet(out, title, opts.google_credentials, opts.drive_folder)
+        print(f"Google Sheet: {link}")
 
 
 if __name__ == "__main__":

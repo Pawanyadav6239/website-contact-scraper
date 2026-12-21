@@ -27,7 +27,8 @@ dependencies = [
 [project.optional-dependencies]
 render = ["playwright>=1.40"]
 discover = ["ddgs>=9.0"]
-all = ["playwright>=1.40", "ddgs>=9.0"]
+sheets = ["google-api-python-client>=2.100", "google-auth-oauthlib>=1.2"]
+all = ["playwright>=1.40", "ddgs>=9.0", "google-api-python-client>=2.100", "google-auth-oauthlib>=1.2"]
 dev = ["pytest>=8"]
 
 [project.scripts]

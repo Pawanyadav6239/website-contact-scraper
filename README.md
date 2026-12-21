@@ -23,6 +23,8 @@ Built for B2B lead research (for example, finding exporters affected by the EU C
 | 🌐 **Finds missing websites** | `--find-websites` searches the web for rows with no website. Directories such as IndiaMART and LinkedIn are skipped. |
 | 🤝 **Polite & robust** | Respects `robots.txt`, waits between pages on the same site, retries on errors, caps page size, and resumes after a stop. |
 | 🔥 **Lead scoring** | Spots Europe/EU countries, export language, certifications (CE, EN 10204, ISO 14001…) and CBAM/carbon mentions on each site, then rates every company **Hot / Warm / Cold** with the reasons. |
+| 🧲 **Lead discovery** | No list? `--discover andhra-pradesh` searches the web for CBAM-sector manufacturers city by city, skips directories, news and government sites, and builds the list for you. Presets: `andhra-pradesh`, `telangana`, `karnataka`, `tamil-nadu`, or any cities you name. |
+| 📤 **Google Sheets** | `--gsheet` uploads the finished report to your Google Drive as a Google Sheet. |
 | 🎛️ **Filters** | `--where "City=Bengaluru,Vijayawada"` processes only the rows you want, and `--sort lead` puts the best leads on top. |
 | 📊 **Clear output** | Excel with *Companies*, *All Contacts* and *Summary* sheets, or CSV / JSON. |
 
@@ -38,7 +40,8 @@ Optional extras:
 
 ```bash
 pip install playwright && playwright install chromium   # for --render
-pip install ddgs                                         # for --find-websites
+pip install ddgs                                         # for --discover and --find-websites
+pip install google-api-python-client google-auth-oauthlib  # for --gsheet
 ```
 
 Or clone the repo and run `pip install -e .`
@@ -55,6 +58,10 @@ contact-scraper companies.xlsx
 # only Bengaluru + Andhra Pradesh, best export leads first
 contact-scraper companies.xlsx --where "City=Bengaluru,Visakhapatnam,Vijayawada,Guntur" --sort lead
 
+# no input file: find ~1000 CBAM-sector companies in Andhra Pradesh, skip ones you already have,
+# scrape them, rank them, and upload to Google Sheets
+contact-scraper --discover andhra-pradesh --target 1000 --exclude old_leads.xlsx --render auto --sort lead --gsheet
+
 # everything switched on
 contact-scraper companies.xlsx --render auto --find-websites --smtp-verify
 ```
@@ -62,6 +69,37 @@ contact-scraper companies.xlsx --render auto --find-websites --smtp-verify
 Your file just needs a website column (`Website`, `URL`, `Domain`, …). The company name and city columns are found automatically, and all your other columns are kept.
 
 If a run stops, run the same command again. It carries on from `scrape_cache.json`.
+
+## Lead discovery
+
+`--discover REGION` builds the company list by web search, so you don't need an input file:
+
+- It searches every **sector × city** pair, for example *"steel forgings Visakhapatnam Andhra Pradesh"* and *"steel forgings exporter Visakhapatnam"*.
+- It keeps only company websites. Directories (IndiaMART, Kompass, JustDial…), news, job, government and data-broker sites are skipped.
+- A result must mention the city or state. For `andhra-pradesh`, results that mention Hyderabad or Telangana (and not the AP city) are dropped.
+- `--exclude file.xlsx` (repeatable) skips every website already in your old lists.
+- It stops at `--target` companies (default 1000), then scrapes, verifies and scores them as usual.
+- It resumes: if you stop it, run the same command again.
+
+Default sectors are the CBAM ones: steel, castings, forgings, fasteners, pipes and tubes, wire, structural steel, TMT bars, sponge iron, ferro alloys, stainless steel, aluminium extrusions, castings and conductors, cement, fertilizer, flanges and fittings, and engineering exporters. Change them with `--discover-sectors "a,b,c"`, and set cities with `--discover-cities "a,b"`.
+
+Search engines rate-limit heavy use. If results dry up, wait a while and run the same command again, or raise `--search-delay`. A full 1,000-company run takes a few hours: searching takes about 1 hour, and scraping takes 1–2 hours.
+
+## Google Sheets upload
+
+`--gsheet` (optionally `--gsheet "My title"` and `--drive-folder FOLDER_ID`) uploads the Excel report to your Drive as a Google Sheet, with all three tabs. It only gets access to the files it creates.
+
+One-time setup, about 5 minutes:
+
+1. Go to [console.cloud.google.com](https://console.cloud.google.com/) and create a project.
+2. **APIs & Services → Library**, then enable **Google Drive API**.
+3. **OAuth consent screen**: choose External and add your own email as a test user.
+4. **Credentials → Create credentials → OAuth client ID → Desktop app**, then download the JSON.
+5. Save it as `credentials.json` in the folder you run the command from, or in `~/.contact_scraper/`.
+
+On the first upload a browser window asks you to allow access. After that it's automatic.
+
+*Simpler alternative:* if you use **Google Drive for desktop**, set `--out` to a file inside your Drive folder (e.g. `--out "G:\My Drive\Leads\ap_leads.xlsx"`). It syncs, and opens in Google Sheets with one click.
 
 ## Example output
 
@@ -116,6 +154,12 @@ Shows how likely a company sells into Europe (and so may need CBAM reporting), a
 | `--city-col NAME` | auto | City column (improves `--find-websites`) |
 | `--where COL=V1,V2` | | Only rows whose column contains one of the values. Repeat for more filters |
 | `--limit N` | all | Only the first N rows |
+| `--exclude FILE` | | Skip websites already in this .xlsx/.csv. Repeatable |
+| `--discover REGION` | | Find companies by web search instead of an input file |
+| `--discover-cities "A,B"` | preset | Cities to search |
+| `--discover-sectors "A,B"` | CBAM sectors | Sectors to search |
+| `--target N` | 1000 | Companies to find with `--discover` |
+| `--search-delay S` | 2 | Seconds between web searches |
 | `--workers N` | 8 | Sites crawled in parallel |
 | `--max-pages N` | 6 | Pages read per site |
 | `--delay S` | 1 | Seconds between pages of the same site |
@@ -129,6 +173,9 @@ Shows how likely a company sells into Europe (and so may need CBAM reporting), a
 | `--cache FILE` | `scrape_cache.json` | Progress file used for resuming |
 | `--refresh` | | Ignore the cache and scrape again |
 | `--sort input/lead/contact` | input | Row order in the output |
+| `--gsheet [TITLE]` | | Also upload the report as a Google Sheet |
+| `--google-credentials FILE` | | OAuth client file for `--gsheet` |
+| `--drive-folder ID` | | Drive folder for the Google Sheet |
 | `--ignore-robots` | | Skip the `robots.txt` check (not recommended) |
 
 Also runs as `python -m contact_scraper …`.
@@ -136,7 +183,7 @@ Also runs as `python -m contact_scraper …`.
 ## How it works
 
 ```
-companies.xlsx
+companies.xlsx  — or —  --discover andhra-pradesh (sector × city web search)
    │
    ├─ 1. (optional) search the web for missing websites
    ├─ 2. crawl each site, 8 in parallel
@@ -144,10 +191,10 @@ companies.xlsx
    │      extract: mailto · tel · JSON-LD · microdata · Cloudflare · WhatsApp · socials · text
    ├─ 3. (optional) headless browser for JavaScript sites that came back empty
    ├─ 4. verify: mail server (MX) · SMTP mailbox (optional) · phone validity → score 0–100
-   └─ 5. contacts_verified.xlsx  (Companies · All Contacts · Summary)
+   └─ 5. contacts_verified.xlsx  (Companies · All Contacts · Summary)  → optional Google Sheet
 ```
 
-Code layout: `contact_scraper/` has `fetcher.py` (HTTP and browser), `extractors.py`, `crawler.py`, `verify.py`, `discover.py`, `output.py` and `cli.py`.
+Code layout: `contact_scraper/` has `leadgen.py` (lead discovery), `fetcher.py` (HTTP and browser), `extractors.py`, `crawler.py`, `verify.py`, `discover.py`, `output.py`, `gsheets.py` and `cli.py`.
 
 ## FAQ
 
