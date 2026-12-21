@@ -95,7 +95,22 @@ contact-scraper --discover andhra-pradesh --batch-size 300 --render auto --sort 
 
 Each run delivers **300 companies you haven't had before**. It writes `…_batch1.xlsx`, `…_batch2.xlsx`, … and, with `--gsheet`, adds a new tab (**Batch 1 – 21 Dec 2026**, **Batch 2 – …**) to the **same** Google Sheet. Run the same command again for the next batch. The cache file remembers what was delivered and which sheet to use. A batch only counts as delivered once it's saved and uploaded, so if the upload fails, the next run delivers it again. This works with an input file too.
 
-## Google Sheets upload
+## Straight into Google Sheets (no Google Cloud setup)
+
+The easiest way to get results into a Google Sheet, with nothing saved on your computer:
+
+1. Open your Google Sheet, then go to **Extensions → Apps Script**.
+2. Paste in [`extras/google_sheet_receiver.gs`](extras/google_sheet_receiver.gs) and change `KEY` to any secret word.
+3. **Deploy → New deployment → Web app**. Set *Execute as*: **Me** and *Who has access*: **Anyone**. Click Deploy, allow access, and copy the **Web app URL**.
+4. Run:
+
+```bash
+contact-scraper --discover andhra-pradesh --batch-size 300 --out none --webhook "WEB_APP_URL" --webhook-key "YOUR_KEY"
+```
+
+Each batch arrives as its own tab, with the header styled and Hot/Warm/Cold colour-coded. Only someone with both the URL and the key can write to the sheet. A batch counts as delivered only after the sheet accepts it.
+
+## Google Sheets upload (Google Cloud OAuth)
 
 `--gsheet` (optionally `--gsheet "My title"` and `--drive-folder FOLDER_ID`, the ID from the folder's URL) uploads the Excel report to your Drive as a Google Sheet. In batch mode it adds one tab per batch instead. It uses your own OAuth app and keeps the login token on your computer (`~/.contact_scraper/`). Drive access is needed so it can write into a folder it didn't create.
 
@@ -184,7 +199,10 @@ Shows how likely a company sells into Europe (and so may need CBAM reporting), a
 | `--cache FILE` | `scrape_cache.json` | Progress file used for resuming |
 | `--refresh` | | Ignore the cache and scrape again |
 | `--sort input/lead/contact` | input | Row order in the output |
-| `--gsheet [TITLE]` | | Also upload the report as a Google Sheet |
+| `--webhook URL` | | Send results to a Google Sheet via its Apps Script web app |
+| `--webhook-key KEY` | | The `KEY` set in that script |
+| `--out none` | | Save nothing locally (with `--webhook`) |
+| `--gsheet [TITLE]` | | Also upload the report as a Google Sheet (Google Cloud OAuth) |
 | `--google-credentials FILE` | | OAuth client file for `--gsheet` |
 | `--drive-folder ID` | | Drive folder for the Google Sheet |
 | `--ignore-robots` | | Skip the `robots.txt` check (not recommended) |

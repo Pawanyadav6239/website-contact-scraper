@@ -152,7 +152,8 @@ def parse_args(argv=None):
                    help="search the web for rows with no website (needs the [discover] extra)")
     g = ap.add_argument_group("output")
     g.add_argument("--out", default="contacts_verified.xlsx",
-                   help="output file: .xlsx, .csv or .json (default contacts_verified.xlsx)")
+                   help="output file: .xlsx, .csv or .json (default contacts_verified.xlsx), "
+                        "or 'none' to save nothing on this computer (use with --webhook)")
     g.add_argument("--cache", default="scrape_cache.json",
                    help="progress file; run the same command again to resume")
     g.add_argument("--refresh", action="store_true", help="ignore the cache and re-scrape")
@@ -161,6 +162,10 @@ def parse_args(argv=None):
     g.add_argument("--gsheet", nargs="?", const="", metavar="TITLE",
                    help="also upload the report to Google Drive as a Google Sheet "
                         "(one-time setup, see README)")
+    g.add_argument("--webhook", metavar="URL",
+                   help="send results straight to a Google Sheet through its Apps Script web app "
+                        "(extras/google_sheet_receiver.gs) - no Google Cloud setup needed")
+    g.add_argument("--webhook-key", default="", help="KEY set in the Apps Script")
     g.add_argument("--google-credentials", metavar="FILE",
                    help="OAuth client file for --gsheet (default: credentials.json here or "
                         "in ~/.contact_scraper/)")
@@ -197,6 +202,9 @@ def run(opts):
             sys.exit(f"File not found: {path}\nYou are in: {os.getcwd()}\n"
                      "Move to the folder that holds the file first (e.g. cd %USERPROFILE%\\Downloads "
                      "on Windows), or give the full path.")
+    no_file = opts.out.strip().lower() == "none"
+    if no_file and not opts.webhook:
+        sys.exit("--out none needs --webhook, otherwise the results would go nowhere.")
     if opts.gsheet is not None and not opts.out.lower().endswith(".xlsx"):
         sys.exit("--gsheet needs an .xlsx --out file.")
     cache = load_cache(opts.cache, opts.refresh)
@@ -358,10 +366,15 @@ def run(opts):
     elif opts.sort == "contact":
         companies.sort(key=lambda c: (-(c["Email Score"] or -1), -(c["Phone Score"] or -1)))
     out = opts.out
-    if batch_no:
+    if batch_no and not no_file:
         stem, ext = os.path.splitext(out)
         out = f"{stem}_batch{batch_no}{ext}"
-    if out.lower().endswith(".csv"):
+    hot = sum(1 for c in companies if c["Lead Priority"] == "Hot")
+    warm = sum(1 for c in companies if c["Lead Priority"] == "Warm")
+    if no_file:
+        print(f"Leads: Hot {hot} | Warm {warm}  ({len(contacts)} contacts from "
+              f"{len(companies)} companies)")
+    elif out.lower().endswith(".csv"):
         write_csv(companies, out)
     elif out.lower().endswith(".json"):
         write_json(companies, contacts, out)
@@ -369,10 +382,14 @@ def run(opts):
         counts = write_xlsx(companies, contacts, out)
         print(f"Verified {counts['Verified']} | Partial {counts['Partial']} | "
               f"Not found {counts['Not found']}")
-        hot = sum(1 for c in companies if c["Lead Priority"] == "Hot")
-        warm = sum(1 for c in companies if c["Lead Priority"] == "Warm")
         print(f"Leads: Hot {hot} | Warm {warm}")
-    print(f"Saved {out}  ({len(contacts)} contacts from {len(companies)} companies)")
+    if not no_file:
+        print(f"Saved {out}  ({len(contacts)} contacts from {len(companies)} companies)")
+    if opts.webhook:
+        from .gsheets import post_to_webhook
+        tab = (f"Batch {batch_no} - " if batch_no else "Leads - ") + time.strftime("%d %b %Y")
+        link = post_to_webhook(opts.webhook, opts.webhook_key, tab, companies)
+        print(f"Sent to Google Sheet: {link}  (tab: {tab})")
     if opts.gsheet is not None and batch_no:
         from .gsheets import add_batch_tab
         book = opts.gsheet or os.path.splitext(os.path.basename(opts.out))[0]

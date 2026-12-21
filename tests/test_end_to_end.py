@@ -166,3 +166,79 @@ def test_batches_deliver_new_companies_each_run(tmp_path, site_url, monkeypatch,
     b2 = list(openpyxl.load_workbook(tmp_path / "leads_batch2.xlsx")["Companies"]
               .iter_rows(values_only=True))
     assert [r[0] for r in b2[1:]] == ["No Site Co"]
+
+
+@pytest.fixture
+def fake_sheet():
+    """A local stand-in for the Apps Script web app."""
+    import http.server
+    import threading
+
+    sheet = {"tabs": {}, "calls": 0}
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            d = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            sheet["calls"] += 1
+            if d["key"] != "s3cret":
+                body = {"ok": False, "error": "wrong key"}
+            else:
+                tab = sheet["tabs"].setdefault(d["tab"], [])
+                if d["reset"]:
+                    tab.clear()
+                if not tab:
+                    tab.append(d["header"])
+                tab.extend(d["rows"])
+                body = {"ok": True, "url": "https://docs.google.com/spreadsheets/d/X"}
+            out = json.dumps(body).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(out)
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    sheet["url"] = f"http://127.0.0.1:{srv.server_address[1]}/exec"
+    yield sheet
+    srv.shutdown()
+
+
+def test_webhook_batches_without_local_file(tmp_path, site_url, fake_sheet, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    args = [str(_input(tmp_path, site_url)), "--batch-size", "2", "--out", "none",
+            "--webhook", fake_sheet["url"], "--webhook-key", "s3cret",
+            "--cache", str(tmp_path / "c.json"), "--delay", "0", "--timeout", "3"]
+    main(args)
+    main(args)
+    assert not list(tmp_path.glob("*.xlsx"))                  # nothing saved locally
+    tabs = fake_sheet["tabs"]
+    assert [t.split(" - ")[0] for t in tabs] == ["Batch 1", "Batch 2"]
+    b1 = list(tabs.values())[0]
+    assert b1[0][0] == "Company Name" and len(b1) == 3       # header + 2 companies
+    assert "Sent to Google Sheet" in capsys.readouterr().out
+
+
+def test_webhook_wrong_key_keeps_batch_undelivered(tmp_path, site_url, fake_sheet):
+    args = [str(_input(tmp_path, site_url)), "--batch-size", "2", "--out", "none",
+            "--webhook", fake_sheet["url"], "--webhook-key", "nope",
+            "--cache", str(tmp_path / "c.json"), "--delay", "0", "--timeout", "3"]
+    with pytest.raises(SystemExit, match="wrong key"):
+        main(args)
+    cache = json.load(open(tmp_path / "c.json"))
+    assert cache.get("delivered", []) == []
+
+
+def test_webhook_sends_in_chunks(fake_sheet):
+    from contact_scraper.gsheets import post_to_webhook
+    recs = [{"Company": f"C{i}", "Score": i} for i in range(5)]
+    post_to_webhook(fake_sheet["url"], "s3cret", "T", recs, chunk=2)
+    assert fake_sheet["calls"] == 3
+    assert fake_sheet["tabs"]["T"] == [["Company", "Score"]] + [[f"C{i}", i] for i in range(5)]
+
+
+def test_out_none_requires_webhook(tmp_path, site_url):
+    with pytest.raises(SystemExit, match="needs --webhook"):
+        main([str(_input(tmp_path, site_url)), "--out", "none"])

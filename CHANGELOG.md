@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.4.0 – 2026-12-21
+- **`--webhook`**: sends results straight into a Google Sheet through a small Apps Script web app (`extras/google_sheet_receiver.gs`). No Google Cloud project or OAuth needed. One tab per batch, with Hot/Warm/Cold colours. Large batches are sent in chunks.
+- **`--out none`**: keep nothing on the local computer (with `--webhook`).
+
 ## 2.3.0 – 2026-12-21
 - **Batch mode** (`--batch-size N`): each run delivers N companies not delivered before, as `…_batchN.xlsx`. With `--gsheet`, each batch becomes a new tab in the same Google Sheet (created on the first batch and remembered in the cache).
 - Google Sheets now uses the Sheets API too (enable it in the setup). The Drive scope was widened so the sheet can be put into a folder you created. New token file, so you're asked to log in once again.

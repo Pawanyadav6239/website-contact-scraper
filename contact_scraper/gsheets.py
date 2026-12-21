@@ -134,3 +134,27 @@ def add_batch_tab(records, tab_title, spreadsheet_id=None, book_title="Leads",
         spreadsheetId=spreadsheet_id, range=f"'{tab_title}'!A1", valueInputOption="RAW",
         body={"values": values}).execute()
     return spreadsheet_id, f"https://docs.google.com/spreadsheets/d/{spreadsheet_id}"
+
+
+def post_to_webhook(url, key, tab, records, chunk=400, timeout=120):
+    """Send records to the Apps Script receiver (extras/google_sheet_receiver.gs).
+    No Google Cloud setup needed. Returns the sheet URL."""
+    import requests
+    cols = list(records[0].keys()) if records else ["No new companies in this batch"]
+    rows = [[_cell(r.get(c)) for c in cols] for r in records]
+    parts = [rows[i:i + chunk] for i in range(0, len(rows), chunk)] or [[]]
+    sheet_url = None
+    for n, part in enumerate(parts):
+        payload = {"key": key, "tab": tab, "header": cols, "rows": part,
+                   "reset": n == 0, "last": n == len(parts) - 1}
+        try:
+            r = requests.post(url, json=payload, timeout=timeout)
+            data = r.json()
+        except (requests.RequestException, ValueError) as e:
+            raise RuntimeError(f"Could not send to the Google Sheet ({type(e).__name__}). Check "
+                               "the --webhook URL is the Web app URL and access is 'Anyone'.") from e
+        if not data.get("ok"):
+            raise RuntimeError(f"Google Sheet refused the data: {data.get('error', data)}. "
+                               "Check --webhook-key matches KEY in the script.")
+        sheet_url = data.get("url") or sheet_url
+    return sheet_url
