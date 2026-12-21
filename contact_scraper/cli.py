@@ -126,6 +126,9 @@ def parse_args(argv=None):
                    help="deliver N NEW companies per run (ones not delivered by earlier runs "
                         "with the same --cache). Each run is one batch: its own Excel file "
                         "and, with --gsheet, a new tab in the same Google Sheet")
+    g.add_argument("--batches", type=int, default=1, metavar="N",
+                   help="with --batch-size: run N batches one after another (stops early when "
+                        "no new companies are left)")
     g.add_argument("--target", type=int, default=1000,
                    help="stop searching after this many companies (default 1000)")
     g.add_argument("--search-delay", type=float, default=4.0,
@@ -177,8 +180,20 @@ def parse_args(argv=None):
 
 def main(argv=None):
     opts = parse_args(argv)
+    if opts.batches > 1 and not opts.batch_size:
+        sys.exit("--batches needs --batch-size.")
     try:
-        run(opts)
+        for n in range(max(1, opts.batches)):
+            if n:
+                print(f"\n=== Starting batch run {n + 1} of {opts.batches} ===")
+                opts.refresh = False
+            try:
+                run(opts)
+            except SystemExit as e:
+                if n and "No new companies" in str(e.code):
+                    print("No new companies left - stopping.")
+                    break
+                raise
     except RuntimeError as e:
         sys.exit(f"Error: {e}")
     except KeyboardInterrupt:

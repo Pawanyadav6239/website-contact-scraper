@@ -242,3 +242,13 @@ def test_webhook_sends_in_chunks(fake_sheet):
 def test_out_none_requires_webhook(tmp_path, site_url):
     with pytest.raises(SystemExit, match="needs --webhook"):
         main([str(_input(tmp_path, site_url)), "--out", "none"])
+
+
+def test_several_batches_in_one_command(tmp_path, site_url, fake_sheet, capsys):
+    args = [str(_input(tmp_path, site_url)), "--batch-size", "1", "--batches", "5",
+            "--out", "none", "--webhook", fake_sheet["url"], "--webhook-key", "s3cret",
+            "--cache", str(tmp_path / "c.json"), "--delay", "0", "--timeout", "3"]
+    main(args)
+    # Acme and Ghost share the host 127.0.0.1, so they count as one company
+    assert [t.split(" - ")[0] for t in fake_sheet["tabs"]] == ["Batch 1", "Batch 2"]
+    assert "No new companies left - stopping." in capsys.readouterr().out

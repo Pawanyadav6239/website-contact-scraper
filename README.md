@@ -185,6 +185,7 @@ Shows how likely a company sells into Europe (and so may need CBAM reporting), a
 | `--discover-sectors "A,B"` | CBAM sectors | Sectors to search |
 | `--target N` | 1000 | Companies to find with `--discover` |
 | `--batch-size N` | | Deliver N new companies per run, each as its own batch/tab |
+| `--batches N` | 1 | Run N batches one after another in a single command |
 | `--search-delay S` | 4 | Seconds between web searches |
 | `--workers N` | 8 | Sites crawled in parallel |
 | `--max-pages N` | 6 | Pages read per site |

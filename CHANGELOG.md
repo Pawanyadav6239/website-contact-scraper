@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.5.0 – 2026-12-21
+- `--batches N`: run N batches back to back in one command (stops when no new companies are left).
+
 ## 2.4.1 – 2026-12-21
 - Lead discovery prints progress every 5 searches (was 20), with the sector and city just searched.
 
