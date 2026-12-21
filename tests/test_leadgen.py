@@ -86,7 +86,7 @@ class FlakyDDGS:
 
     def text(self, query, region=None, max_results=20):
         FlakyDDGS.calls += 1
-        if FlakyDDGS.calls in (1, 3, 4, 5):
+        if FlakyDDGS.calls in (1, 3, 4, 5, 6):
             raise RuntimeError("Ratelimit: detected excessive load")
         return RESULTS
 
@@ -99,7 +99,7 @@ def test_rate_limit_retries_and_never_marks_blocked_search_done(monkeypatch):
                               delay=0, backoff=0)
     state = {}
     leads = g.run(target=100, state=state, log=lambda *a: None)
-    # query 1: blocked once then OK; query 2: blocked 3 retries + 1 -> skipped, not done
+    # query 1: blocked once then OK; query 2: blocked on all 4 tries -> skipped, not done
     assert len(leads) == 3                       # vizag forge, known co, ap castings
     assert len(state["done"]) == 1
 
