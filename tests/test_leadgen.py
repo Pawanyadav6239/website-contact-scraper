@@ -79,3 +79,36 @@ def test_domains_in_file(tmp_path):
     f = tmp_path / "old.xlsx"
     wb.save(f)
     assert leadgen.domains_in_file(str(f)) == {"knownco.in", "other.co.in", "kompass.in"}
+
+
+class FlakyDDGS:
+    calls = 0
+
+    def text(self, query, region=None, max_results=20):
+        FlakyDDGS.calls += 1
+        if FlakyDDGS.calls in (1, 3, 4, 5):
+            raise RuntimeError("Ratelimit: detected excessive load")
+        return RESULTS
+
+
+def test_rate_limit_retries_and_never_marks_blocked_search_done(monkeypatch):
+    FlakyDDGS.calls = 0
+    monkeypatch.setitem(sys.modules, "ddgs", types.SimpleNamespace(DDGS=FlakyDDGS))
+    monkeypatch.setattr(leadgen.time, "sleep", lambda s: None)
+    g = leadgen.LeadGenerator("andhra-pradesh", sectors=["forgings"], cities=["Visakhapatnam"],
+                              delay=0, backoff=0)
+    state = {}
+    leads = g.run(target=100, state=state, log=lambda *a: None)
+    # query 1: blocked once then OK; query 2: blocked 3 retries + 1 -> skipped, not done
+    assert len(leads) == 3                       # vizag forge, known co, ap castings
+    assert len(state["done"]) == 1
+
+
+def test_old_cache_without_version_is_redone(fake_search):
+    fake_search.pages = {"forgings": RESULTS}
+    state = {"done": ["forgings Visakhapatnam Andhra Pradesh",
+                      "forgings exporter Visakhapatnam"], "leads": {}}
+    g = leadgen.LeadGenerator("andhra-pradesh", sectors=["forgings"], cities=["Visakhapatnam"],
+                              delay=0)
+    g.run(target=100, state=state, log=lambda *a: None)
+    assert len(fake_search.calls) == 2 and state["v"] == 2

@@ -81,7 +81,7 @@ def company_name_from(title, host):
 
 class LeadGenerator:
     def __init__(self, region, sectors=None, cities=None, extra_exclude_words=(),
-                 exclude_domains=(), delay=2.0, results_per_query=20):
+                 exclude_domains=(), delay=2.0, results_per_query=20, backoff=30):
         try:
             from ddgs import DDGS
         except ImportError as e:
@@ -96,6 +96,7 @@ class LeadGenerator:
         self.exclude_words = [w.lower() for w in preset["exclude_words"] + list(extra_exclude_words)]
         self.exclude_domains = {d.lower().removeprefix("www.") for d in exclude_domains if d}
         self.delay = delay
+        self.backoff = backoff
         self.n = results_per_query
         self._ddgs = DDGS()
 
@@ -106,12 +107,17 @@ class LeadGenerator:
                 yield sector, city, f"{sector} exporter {city}"
 
     def _search(self, q):
+        """Results list, [] if the search genuinely found nothing, None if we were blocked."""
         try:
-            return self._ddgs.text(q, region="in-en", max_results=self.n) or []
-        except TypeError:
-            return self._ddgs.text(q, max_results=self.n) or []
-        except Exception:
-            return []
+            try:
+                return self._ddgs.text(q, region="in-en", max_results=self.n) or []
+            except TypeError:
+                return self._ddgs.text(q, max_results=self.n) or []
+        except Exception as e:
+            msg = f"{type(e).__name__} {e}".lower()
+            if "no results" in msg and "ratelimit" not in msg:
+                return []
+            return None  # rate limit, timeout, connection reset...
 
     def accept(self, r, city):
         """Return (homepage, host) if the search result looks like a company in this region."""
@@ -134,8 +140,11 @@ class LeadGenerator:
     def run(self, target, state, save=None, log=print):
         """Search until `target` unique companies are found. `state` (a dict) makes it resumable:
         state['done'] = finished queries, state['leads'] = {host: lead}."""
+        if state.get("v") != 2:  # older versions marked blocked searches as done: redo them
+            state["done"], state["v"] = [], 2
         done = set(state.setdefault("done", []))
         leads = state.setdefault("leads", {})
+        delay, failures = self.delay, 0
         all_q = list(self.queries())
         log(f"Lead discovery: {len(self.sectors)} sectors x {len(self.cities)} cities "
             f"= {len(all_q)} searches, target {target} companies ({len(leads)} already found)")
@@ -144,7 +153,20 @@ class LeadGenerator:
                 break
             if q in done:
                 continue
-            for r in self._search(q):
+            results = self._search(q)
+            tries = 0
+            while results is None and tries < 3:
+                failures += 1
+                tries += 1
+                wait = min(300, self.backoff * 2 ** (tries - 1))
+                log(f"  Search engine is limiting us - waiting {wait:.0f}s before retrying...")
+                time.sleep(wait)
+                delay = min(delay * 1.5 + 1, 15)  # and search more slowly from now on
+                results = self._search(q)
+            if results is None:
+                log("  Still blocked; skipping this search for now (it is retried next run).")
+                continue
+            for r in results:
                 ok = self.accept(r, city)
                 if not ok:
                     continue
@@ -161,10 +183,13 @@ class LeadGenerator:
                 save()
             if i % 20 == 0:
                 log(f"  {i}/{len(all_q)} searches, {len(leads)} companies")
-            time.sleep(self.delay)
+            time.sleep(delay)
         if save:
             save()
-        log(f"Found {len(leads)} companies")
+        left = len(all_q) - len(done)
+        log(f"Found {len(leads)} companies"
+            + (f" ({left} searches still to do: run the same command again later to continue)"
+               if left and len(leads) < target else ""))
         return list(leads.values())[:target] if len(leads) > target else list(leads.values())
 
 

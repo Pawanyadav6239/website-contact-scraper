@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.2.1 – 2026-12-21
+- Lead discovery: when the search engine rate-limits ("excessive load"), it now waits (30s, 60s, 120s), retries, and slows down for the rest of the run, instead of counting the search as done with no results. Blocked searches are retried on the next run.
+- Searches made by 2.2.0 are redone once, because some may have been silently blocked. Companies already found are kept.
+- Default `--search-delay` raised to 4s.
+
 ## 2.2.0 – 2026-12-21
 - **Lead discovery** (`--discover REGION`): builds the company list by web search across CBAM sectors × cities. Presets for Andhra Pradesh, Telangana, Karnataka and Tamil Nadu. Skips directories, news, government and data-broker sites. Andhra Pradesh results that mention Hyderabad/Telangana are dropped. Stops at `--target`, and resumes.
 - `--exclude FILE` skips companies already in your existing lists.

@@ -124,8 +124,9 @@ def parse_args(argv=None):
                         "forgings, fasteners, pipes, aluminium, cement, fertilizer...)")
     g.add_argument("--target", type=int, default=1000,
                    help="stop searching after this many companies (default 1000)")
-    g.add_argument("--search-delay", type=float, default=2.0,
-                   help="seconds between web searches (default 2)")
+    g.add_argument("--search-delay", type=float, default=4.0,
+                   help="seconds between web searches (default 4; it slows down automatically "
+                        "if the search engine pushes back)")
     g = ap.add_argument_group("crawling")
     g.add_argument("--workers", type=int, default=8, help="sites in parallel (default 8)")
     g.add_argument("--max-pages", type=int, default=6, help="pages per site (default 6)")
