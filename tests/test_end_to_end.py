@@ -129,3 +129,13 @@ def test_cli_discover_mode(tmp_path, site_url, monkeypatch):
     assert rec["Company Name"] == "Acme Steel Pvt Ltd"
     assert rec["City"] == "Visakhapatnam" and rec["State"] == "Andhra Pradesh"
     assert rec["Best Email"] == "export@acme-steel.in" and rec["Lead Priority"] == "Hot"
+
+
+def test_missing_file_gives_clear_message(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as e:
+        main(["nope.xlsx"])
+    assert "File not found: nope.xlsx" in str(e.value) and str(tmp_path) in str(e.value)
+    with pytest.raises(SystemExit) as e:
+        main(["--discover", "andhra-pradesh", "--exclude", "old.xlsx"])
+    assert "File not found: old.xlsx" in str(e.value)

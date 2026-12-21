@@ -188,6 +188,11 @@ def website_host(value):
 def run(opts):
     if not opts.input and not opts.discover:
         sys.exit("Give an input file, or use --discover REGION to find companies by web search.")
+    for path in ([opts.input] if opts.input else []) + opts.exclude:
+        if not os.path.exists(path):
+            sys.exit(f"File not found: {path}\nYou are in: {os.getcwd()}\n"
+                     "Move to the folder that holds the file first (e.g. cd %USERPROFILE%\\Downloads "
+                     "on Windows), or give the full path.")
     if opts.gsheet is not None and not opts.out.lower().endswith(".xlsx"):
         sys.exit("--gsheet needs an .xlsx --out file.")
     cache = load_cache(opts.cache, opts.refresh)
