@@ -85,14 +85,24 @@ Default sectors are the CBAM ones: steel, castings, forgings, fasteners, pipes a
 
 Search engines rate-limit heavy use. If results dry up, wait a while and run the same command again, or raise `--search-delay`. A full 1,000-company run takes a few hours: searching takes about 1 hour, and scraping takes 1–2 hours.
 
+## Batches
+
+Big lists are easier to work in batches:
+
+```bash
+contact-scraper --discover andhra-pradesh --batch-size 300 --render auto --sort lead --gsheet "AP CBAM Leads"
+```
+
+Each run delivers **300 companies you haven't had before**. It writes `…_batch1.xlsx`, `…_batch2.xlsx`, … and, with `--gsheet`, adds a new tab (**Batch 1 – 21 Dec 2026**, **Batch 2 – …**) to the **same** Google Sheet. Run the same command again for the next batch. The cache file remembers what was delivered and which sheet to use. A batch only counts as delivered once it's saved and uploaded, so if the upload fails, the next run delivers it again. This works with an input file too.
+
 ## Google Sheets upload
 
-`--gsheet` (optionally `--gsheet "My title"` and `--drive-folder FOLDER_ID`) uploads the Excel report to your Drive as a Google Sheet, with all three tabs. It only gets access to the files it creates.
+`--gsheet` (optionally `--gsheet "My title"` and `--drive-folder FOLDER_ID`, the ID from the folder's URL) uploads the Excel report to your Drive as a Google Sheet. In batch mode it adds one tab per batch instead. It uses your own OAuth app and keeps the login token on your computer (`~/.contact_scraper/`). Drive access is needed so it can write into a folder it didn't create.
 
 One-time setup, about 5 minutes:
 
 1. Go to [console.cloud.google.com](https://console.cloud.google.com/) and create a project.
-2. **APIs & Services → Library**, then enable **Google Drive API**.
+2. **APIs & Services → Library**, then enable **Google Drive API** and **Google Sheets API**.
 3. **OAuth consent screen**: choose External and add your own email as a test user.
 4. **Credentials → Create credentials → OAuth client ID → Desktop app**, then download the JSON.
 5. Save it as `credentials.json` in the folder you run the command from, or in `~/.contact_scraper/`.
@@ -159,7 +169,8 @@ Shows how likely a company sells into Europe (and so may need CBAM reporting), a
 | `--discover-cities "A,B"` | preset | Cities to search |
 | `--discover-sectors "A,B"` | CBAM sectors | Sectors to search |
 | `--target N` | 1000 | Companies to find with `--discover` |
-| `--search-delay S` | 2 | Seconds between web searches |
+| `--batch-size N` | | Deliver N new companies per run, each as its own batch/tab |
+| `--search-delay S` | 4 | Seconds between web searches |
 | `--workers N` | 8 | Sites crawled in parallel |
 | `--max-pages N` | 6 | Pages read per site |
 | `--delay S` | 1 | Seconds between pages of the same site |

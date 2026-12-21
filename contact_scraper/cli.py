@@ -122,6 +122,10 @@ def parse_args(argv=None):
     g.add_argument("--discover-sectors",
                    help="comma-separated sectors (default: CBAM sectors: steel, castings, "
                         "forgings, fasteners, pipes, aluminium, cement, fertilizer...)")
+    g.add_argument("--batch-size", type=int, default=0, metavar="N",
+                   help="deliver N NEW companies per run (ones not delivered by earlier runs "
+                        "with the same --cache). Each run is one batch: its own Excel file "
+                        "and, with --gsheet, a new tab in the same Google Sheet")
     g.add_argument("--target", type=int, default=1000,
                    help="stop searching after this many companies (default 1000)")
     g.add_argument("--search-delay", type=float, default=4.0,
@@ -209,7 +213,9 @@ def run(opts):
         gen = LeadGenerator(opts.discover.strip().lower(), split(opts.discover_sectors),
                             split(opts.discover_cities), exclude_domains=excluded,
                             delay=opts.search_delay)
-        leads = gen.run(opts.target, cache.setdefault("discovery", {}),
+        delivered_n = len(cache.get("delivered", []))
+        target = delivered_n + opts.batch_size if opts.batch_size else opts.target
+        leads = gen.run(target, cache.setdefault("discovery", {}),
                         save=lambda: save_cache(cache, opts.cache))
         if not leads:
             sys.exit("Web search found no companies. Check your internet connection, or try "
@@ -233,10 +239,25 @@ def run(opts):
         before = len(rows)
         rows = [r for r in rows if website_host(r[wcol]) not in excluded]
         print(f"Excluded {before - len(rows)} rows already in --exclude files")
+    def delivery_key(r):
+        return website_host(r[wcol]) or ("name:" + str(r[ncol] if ncol is not None else r).lower())
+
+    batch_no = None
+    if opts.batch_size:
+        delivered = set(cache.setdefault("delivered", []))
+        rows = [r for r in rows if delivery_key(r) not in delivered][:opts.batch_size]
+        batch_no = cache.get("batch_no", 0) + 1
+        print(f"Batch {batch_no}: {len(rows)} new companies "
+              f"({len(delivered)} delivered in earlier batches)")
+        if not rows:
+            sys.exit("No new companies left for this batch."
+                     + (" Search more by running again later (blocked searches are retried)."
+                        if opts.discover else ""))
     if opts.limit:
         rows = rows[:opts.limit]
     if not rows:
         sys.exit("No rows to process.")
+    batch_keys = {delivery_key(r) for r in rows}  # before columns are reordered for the report
     results, found = cache["sites"], cache["found"]
 
     sites = [str(r[wcol] or "").strip() for r in rows]
@@ -337,6 +358,9 @@ def run(opts):
     elif opts.sort == "contact":
         companies.sort(key=lambda c: (-(c["Email Score"] or -1), -(c["Phone Score"] or -1)))
     out = opts.out
+    if batch_no:
+        stem, ext = os.path.splitext(out)
+        out = f"{stem}_batch{batch_no}{ext}"
     if out.lower().endswith(".csv"):
         write_csv(companies, out)
     elif out.lower().endswith(".json"):
@@ -349,12 +373,26 @@ def run(opts):
         warm = sum(1 for c in companies if c["Lead Priority"] == "Warm")
         print(f"Leads: Hot {hot} | Warm {warm}")
     print(f"Saved {out}  ({len(contacts)} contacts from {len(companies)} companies)")
-    if opts.gsheet is not None:
+    if opts.gsheet is not None and batch_no:
+        from .gsheets import add_batch_tab
+        book = opts.gsheet or os.path.splitext(os.path.basename(opts.out))[0]
+        tab = f"Batch {batch_no} - " + time.strftime("%d %b %Y")
+        sid, link = add_batch_tab(companies, tab, cache.get("gsheet_id"), book,
+                                  opts.google_credentials, opts.drive_folder)
+        cache["gsheet_id"] = sid
+        print(f"Google Sheet: {link}  (new tab: {tab})")
+    elif opts.gsheet is not None:
         from .gsheets import upload_as_sheet
         title = opts.gsheet or os.path.splitext(os.path.basename(out))[0] \
             + time.strftime(" (%Y-%m-%d %H:%M)")
         link = upload_as_sheet(out, title, opts.google_credentials, opts.drive_folder)
         print(f"Google Sheet: {link}")
+    if batch_no:  # only now: a failed upload means the batch is delivered again next run
+        cache["delivered"] = sorted(set(cache.get("delivered", [])) | batch_keys)
+        cache["batch_no"] = batch_no
+        save_cache(cache, opts.cache)
+        print(f"Batch {batch_no} done. Run the same command again for the next "
+              f"{opts.batch_size} companies.")
 
 
 if __name__ == "__main__":

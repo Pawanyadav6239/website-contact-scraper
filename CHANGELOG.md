@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.3.0 – 2026-12-21
+- **Batch mode** (`--batch-size N`): each run delivers N companies not delivered before, as `…_batchN.xlsx`. With `--gsheet`, each batch becomes a new tab in the same Google Sheet (created on the first batch and remembered in the cache).
+- Google Sheets now uses the Sheets API too (enable it in the setup). The Drive scope was widened so the sheet can be put into a folder you created. New token file, so you're asked to log in once again.
+
 ## 2.2.2 – 2026-12-21
 - Companies saved by an earlier discovery run are re-checked against the current `--exclude` files.
 - Missing input or `--exclude` files give a clear "file not found / you are in …" message.

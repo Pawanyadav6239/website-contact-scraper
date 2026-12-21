@@ -139,3 +139,30 @@ def test_missing_file_gives_clear_message(tmp_path, monkeypatch):
     with pytest.raises(SystemExit) as e:
         main(["--discover", "andhra-pradesh", "--exclude", "old.xlsx"])
     assert "File not found: old.xlsx" in str(e.value)
+
+
+def test_batches_deliver_new_companies_each_run(tmp_path, site_url, monkeypatch, capsys):
+    f = tmp_path / "many.csv"
+    with open(f, "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["City", "Company Name", "Website"])
+        w.writerow(["Pune", "Acme Steel", site_url])
+        w.writerow(["Delhi", "Ghost One", "http://127.0.0.1:9/a"])
+        w.writerow(["Delhi", "No Site Co", ""])
+    uploads = []
+    import contact_scraper.gsheets as gs
+    monkeypatch.setattr(gs, "add_batch_tab",
+                        lambda recs, tab, sid, book, *a: (uploads.append((tab, sid, len(recs)))
+                                                          or ("SHEET1", "link")))
+    args = [str(f), "--batch-size", "2", "--out", str(tmp_path / "leads.xlsx"),
+            "--cache", str(tmp_path / "c.json"), "--delay", "0", "--timeout", "3", "--gsheet", "AP"]
+    main(args)
+    main(args)
+    with pytest.raises(SystemExit, match="No new companies"):
+        main(args)
+    assert (tmp_path / "leads_batch1.xlsx").exists() and (tmp_path / "leads_batch2.xlsx").exists()
+    assert [(u[0].split(" - ")[0], u[1], u[2]) for u in uploads] == \
+        [("Batch 1", None, 2), ("Batch 2", "SHEET1", 1)]
+    b2 = list(openpyxl.load_workbook(tmp_path / "leads_batch2.xlsx")["Companies"]
+              .iter_rows(values_only=True))
+    assert [r[0] for r in b2[1:]] == ["No Site Co"]
