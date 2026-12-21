@@ -123,3 +123,64 @@ def test_saved_leads_are_rechecked_against_new_excludes(fake_search):
                               exclude_domains={"old-hyd.com"}, delay=0)
     leads = g.run(target=100, state=state, log=lambda *a: None)
     assert [ld["Company Name"] for ld in leads] == ["Vizag Co"]
+
+
+class SilentBlockDDGS:
+    """Like ddgs when every engine is silently blocked: raises 'No results found.'"""
+    calls = []
+    answer = {}
+
+    def text(self, query, region=None, max_results=20, backend="auto"):
+        SilentBlockDDGS.calls.append((query, backend))
+        word = query.split()[0]
+        if word in SilentBlockDDGS.answer:
+            return SilentBlockDDGS.answer[word]
+        raise RuntimeError("DDGSException: No results found.")
+
+
+@pytest.fixture
+def silent(monkeypatch):
+    SilentBlockDDGS.calls, SilentBlockDDGS.answer = [], {}
+    monkeypatch.setitem(sys.modules, "ddgs", types.SimpleNamespace(DDGS=SilentBlockDDGS))
+    monkeypatch.setattr(leadgen.time, "sleep", lambda s: None)
+    return SilentBlockDDGS
+
+
+def test_silent_block_marks_nothing_done_and_stops_early(silent):
+    g = leadgen.LeadGenerator("andhra-pradesh", sectors=["forgings", "castings"], delay=0)
+    state = {"v": 2, "done": [], "leads": {}}
+    logs = []
+    g.run(target=100, state=state, log=logs.append)
+    assert state["done"] == []                                  # nothing wasted
+    assert len(silent.calls) == leadgen.BLOCK_STREAK            # stopped after the streak
+    assert any("probably blocking this network" in m for m in logs)
+
+
+def test_uses_real_engines_not_auto(silent):
+    silent.answer = {"forgings": RESULTS}
+    g = leadgen.LeadGenerator("andhra-pradesh", sectors=["forgings"], cities=["Visakhapatnam"],
+                              delay=0)
+    g.run(target=100, state={}, log=lambda *a: None)
+    backend = silent.calls[0][1]
+    assert "auto" not in backend and "wikipedia" not in backend
+    assert set(backend.split(",")) <= set(leadgen.WEB_ENGINES) and "bing" in backend
+
+
+def test_empty_search_is_done_only_after_two_runs(silent):
+    # "cement" really has no results; "forgings" works, proving the engines answer
+    silent.answer = {"forgings": RESULTS}
+    g = leadgen.LeadGenerator("andhra-pradesh", sectors=["cement", "forgings"],
+                              cities=["Visakhapatnam"], delay=0)
+    state = {}
+    g.run(target=100, state=state, log=lambda *a: None)
+    cement = [q for q in state["empty"] if q.startswith("cement")]
+    assert len(cement) == 2 and not any(q.startswith("cement") for q in state["done"])
+    # a second run with no working search at all must not trust the empties
+    g.run(target=100, state=state, log=lambda *a: None)
+    assert not any(q.startswith("cement") for q in state["done"])
+    # a later run where the engines do answer confirms them
+    silent.answer = {"castings": RESULTS}
+    g2 = leadgen.LeadGenerator("andhra-pradesh", sectors=["cement", "castings"],
+                               cities=["Visakhapatnam"], delay=0)
+    g2.run(target=100, state=state, log=lambda *a: None)
+    assert sum(q.startswith("cement") for q in state["done"]) == 2

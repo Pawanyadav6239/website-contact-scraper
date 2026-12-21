@@ -1,4 +1,5 @@
 """Generate a fresh company list by searching the web (sector x city), no input file needed."""
+import random
 import re
 import time
 from urllib.parse import urlparse
@@ -61,6 +62,11 @@ NOT_COMPANY_HOSTS = DIRECTORY_HOSTS + (
     "mappls.", "bing.", "duckduckgo.", "yahoo.", "apollo.io", "rocketreach.", "signalhire.",
     "lusha.", "dnb.", "ibef.org", "investindia.", "steelmint", "bigmint")
 NOT_COMPANY_TLDS = (".gov.in", ".nic.in", ".gov", ".edu", ".ac.in", ".edu.in", ".org.in")
+# Real web search engines. The library's "auto" mode tries Wikipedia/Grokipedia first and
+# often reaches only one or two of these, which wastes searches on non-company pages.
+WEB_ENGINES = ("bing", "brave", "mojeek", "yahoo", "startpage", "duckduckgo", "google", "yandex")
+EMPTY = "empty"          # _search: every engine answered "no results"
+BLOCK_STREAK = 8         # stop searching after this many searches in a row get nothing
 TITLE_SPLIT = re.compile(r"\s+[|\-–—:•»]\s+|\s*\|\s*")
 GENERIC_TITLES = {"home", "home page", "welcome", "index", "contact us", "about us"}
 
@@ -81,7 +87,8 @@ def company_name_from(title, host):
 
 class LeadGenerator:
     def __init__(self, region, sectors=None, cities=None, extra_exclude_words=(),
-                 exclude_domains=(), delay=2.0, results_per_query=20, backoff=30):
+                 exclude_domains=(), delay=2.0, results_per_query=20, backoff=30,
+                 engines=None):
         try:
             from ddgs import DDGS
         except ImportError as e:
@@ -99,6 +106,14 @@ class LeadGenerator:
         self.backoff = backoff
         self.n = results_per_query
         self._ddgs = DDGS()
+        self.engines = list(engines or WEB_ENGINES)
+        try:  # keep only engines this version of the library has
+            from ddgs.engines import ENGINES as _avail
+            have = set(_avail.get("text", {}))
+            if have:
+                self.engines = [e for e in self.engines if e in have] or self.engines
+        except Exception:
+            pass
 
     def queries(self):
         for sector in self.sectors:
@@ -107,17 +122,22 @@ class LeadGenerator:
                 yield sector, city, f"{sector} exporter {city}"
 
     def _search(self, q):
-        """Results list, [] if the search genuinely found nothing, None if we were blocked."""
+        """Results list; EMPTY if every engine said 'no results' (which also happens when they
+        are all silently blocked, so it is NOT proof the search found nothing); None on an
+        explicit block / rate limit / timeout."""
+        order = random.sample(self.engines, len(self.engines))  # spread load across engines
         try:
             try:
-                return self._ddgs.text(q, region="in-en", max_results=self.n) or []
+                res = self._ddgs.text(q, region="in-en", max_results=self.n,
+                                      backend=",".join(order))
             except TypeError:
-                return self._ddgs.text(q, max_results=self.n) or []
+                res = self._ddgs.text(q, max_results=self.n)
         except Exception as e:
             msg = f"{type(e).__name__} {e}".lower()
-            if "no results" in msg and "ratelimit" not in msg:
-                return []
+            if "no results" in msg and "ratelimit" not in msg and "timeout" not in msg:
+                return EMPTY
             return None  # rate limit, timeout, connection reset...
+        return res if res else EMPTY
 
     def accept(self, r, city):
         """Return (homepage, host) if the search result looks like a company in this region."""
@@ -144,10 +164,21 @@ class LeadGenerator:
             state["done"], state["v"] = [], 2
         done = set(state.setdefault("done", []))
         leads = state.setdefault("leads", {})
-        delay, failures = self.delay, 0
+        empties = state.setdefault("empty", {})   # query -> runs in which it came back empty
+        pending_empty = []                       # empty this run, not yet trusted
+        delay, failures, streak, engines_ok = self.delay, 0, 0, False
+
+        def trust_empties():
+            for pq in pending_empty:
+                empties[pq] = empties.get(pq, 0) + 1
+                if empties[pq] >= 2:  # empty in two separate runs: really nothing there
+                    done.add(pq)
+            pending_empty.clear()
+            state["done"] = sorted(done)
         all_q = list(self.queries())
         log(f"Lead discovery: {len(self.sectors)} sectors x {len(self.cities)} cities "
             f"= {len(all_q)} searches, target {target} companies ({len(leads)} already found)")
+        log(f"  Search engines: {', '.join(self.engines)}")
         for i, (sector, city, q) in enumerate(all_q, 1):
             if len(leads) >= target:
                 break
@@ -163,9 +194,23 @@ class LeadGenerator:
                 time.sleep(wait)
                 delay = min(delay * 1.5 + 1, 15)  # and search more slowly from now on
                 results = self._search(q)
-            if results is None:
-                log("  Still blocked; skipping this search for now (it is retried next run).")
+            if results is None or results == EMPTY:
+                streak += 1
+                if results is None:
+                    log("  Still blocked; skipping this search for now (it is retried next run).")
+                else:
+                    pending_empty.append(q)
+                if streak >= BLOCK_STREAK:
+                    log(f"  {streak} searches in a row got nothing: the search engines are "
+                        "probably blocking this network. Stopping the search for now; nothing "
+                        "is marked done, so a later run (or another network) continues here.")
+                    pending_empty.clear()  # can't trust these empties
+                    break
+                time.sleep(delay)
                 continue
+            # a search worked, so the engines answer: earlier empties were probably genuine
+            streak, engines_ok = 0, True
+            trust_empties()
             for r in results:
                 ok = self.accept(r, city)
                 if not ok:
@@ -185,6 +230,8 @@ class LeadGenerator:
                 log(f"  {i}/{len(all_q)} searches, {len(leads)} companies "
                     f"(last: {sector} in {city})")
             time.sleep(delay)
+        if engines_ok:  # engines answered this run, so its empty searches were genuine
+            trust_empties()
         if save:
             save()
         left = len(all_q) - len(done)

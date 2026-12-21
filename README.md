@@ -83,7 +83,7 @@ If a run stops, run the same command again. It carries on from `scrape_cache.jso
 
 Default sectors are the CBAM ones: steel, castings, forgings, fasteners, pipes and tubes, wire, structural steel, TMT bars, sponge iron, ferro alloys, stainless steel, aluminium extrusions, castings and conductors, cement, fertilizer, flanges and fittings, and engineering exporters. Change them with `--discover-sectors "a,b,c"`, and set cities with `--discover-cities "a,b"`.
 
-Search engines rate-limit heavy use. If results dry up, wait a while and run the same command again, or raise `--search-delay`. A full 1,000-company run takes a few hours: searching takes about 1 hour, and scraping takes 1–2 hours.
+Searches go to several real web engines in random order. If 8 searches in a row get nothing, the network is probably being blocked, so discovery stops without marking anything done and goes on with what it found. Search engines rate-limit heavy use. If results dry up, wait a while and run the same command again, or raise `--search-delay`. A full 1,000-company run takes a few hours: searching takes about 1 hour, and scraping takes 1–2 hours.
 
 ## Batches
 

@@ -1,6 +1,11 @@
 # Changelog
 
 ## 2.5.1 – 2026-12-21
+- **Fix: silently blocked searches were marked done.** When every engine is blocked, the search library raises "No results found." Discovery now treats that as unconfirmed: a search is only marked done after it returns results, or after it comes back empty in two runs where other searches worked.
+- **Stops early when blocked:** after 8 searches in a row get nothing, discovery stops (nothing is marked done) and continues with the companies already found. Run again later or from another network.
+- **Real search engines:** queries go to Brave, Mojeek, Yahoo, Startpage, DuckDuckGo (and Bing/Google/Yandex where the library has them), in random order. The library's "auto" mode, which tries Wikipedia/Grokipedia first, is no longer used.
+
+## 2.5.1 – 2026-12-21
 - Saving progress retries when the file is briefly locked (OneDrive, antivirus on Windows) instead of crashing.
 
 ## 2.5.0 – 2026-12-21
